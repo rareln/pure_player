@@ -589,12 +589,13 @@ def test_round42_filters_tabs_and_favourites(win, qtbot):
     qtbot.waitUntil(lambda: page.model.rowCount() >= 18,
                    timeout=5000)
     all_n = page.model.rowCount()
-    # Japan Local tab → only JP
+    # Local tab → only OS-locale country stations (e.g. JP or US)
+    lcc = (page._local_cc or "JP").upper()
     _click(qtbot, win, "btnRTab_jp")
     rows = [page.model.row_dict(n)
             for n in range(page.model.rowCount())]
     assert 1 <= len(rows) < all_n
-    assert all(r.get("cc") == "JP" for r in rows)
+    assert all(r.get("cc") == lcc for r in rows)
     # FLAC tab → every card has a lossless variant
     _click(qtbot, win, "btnRTab_flac")
     rows = [page.model.row_dict(n)
@@ -3767,6 +3768,8 @@ def test_round43_autoload_and_filter_queries(win, qtbot,
 
     calls = {"top": [], "cc": [], "tag": [], "codec": []}
 
+    lcc = (win.radioPage._local_cc or "JP").upper()
+
     def top(limit=220):
         calls["top"].append(limit)
         return _fake_rows("TOP", 40, cc="FR")
@@ -3774,8 +3777,8 @@ def test_round43_autoload_and_filter_queries(win, qtbot,
         calls["cc"].append((c, limit))
         if c == "DE":
             return _fake_rows("DE", 25, cc="DE", tags="rock")
-        if c == "JP":
-            return _fake_rows("JPX", 30, cc="JP", tags="jpop")
+        if c == lcc:
+            return _fake_rows("LOC", 30, cc=lcc, tags="jpop")
         return []
     def bytag(t, limit=150):
         calls["tag"].append(t)
@@ -3802,7 +3805,7 @@ def test_round43_autoload_and_filter_queries(win, qtbot,
         timeout=15000)
     assert calls["top"] and calls["top"][0] >= 150
     assert calls["codec"] == ["FLAC"]
-    assert any(c == "JP" and lim >= 200 for c, lim in calls["cc"])
+    assert any(c == lcc and lim >= 200 for c, lim in calls["cc"])
     # DB cache written by the worker (separate connection)
     qtbot.waitUntil(
         lambda: bool(win.db.radio_api_get("top")), timeout=5000)
