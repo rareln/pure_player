@@ -84,15 +84,27 @@ def test_icns_container(built):
     total = struct.unpack(">I", data[4:8])[0]
     assert total == len(data)
     off = 8
-    for code, px in bi.ICNS_TYPES:
-        assert data[off:off + 4] == code.encode("ascii")
+    png_sizes: dict[str, tuple[int, int]] = {}
+    chunks: list[str] = []
+    while off < len(data):
+        code = data[off:off + 4].decode("ascii", "replace")
         ln = struct.unpack(">I", data[off + 4:off + 8])[0]
+        assert ln >= 8 and off + ln <= len(data)
         payload = data[off + 8:off + ln]
-        assert payload[:8] == b"\x89PNG\r\n\x1a\n"
-        wh = struct.unpack(">II", payload[16:24])
-        assert wh == (px, px), (code, wh)
+        chunks.append(code)
+        if payload[:8] == b"\x89PNG\r\n\x1a\n":
+            wh = struct.unpack(">II", payload[16:24])
+            png_sizes[code] = wh
         off += ln
     assert off == len(data)
+    # macOS iconutil writes Apple's canonical order/types (e.g. ic12/ic11/icp4/ic07..ic10);
+    # the Linux pure-Python writer writes ICNS_TYPES directly. Both must include
+    # standard PNG payloads up to 1024x1024.
+    assert "ic10" in png_sizes and png_sizes["ic10"] == (1024, 1024)
+    assert "ic09" in png_sizes and png_sizes["ic09"] == (512, 512)
+    assert "ic08" in png_sizes and png_sizes["ic08"] == (256, 256)
+    assert "ic07" in png_sizes and png_sizes["ic07"] == (128, 128)
+    assert len(chunks) >= len(bi.ICNS_TYPES)
 
 
 # ----------------------------------------------------------------

@@ -25,14 +25,17 @@ jobs:
           - arch: x64
             runner: macos-15-intel
     runs-on: ${{ matrix.runner }}
+    env:
+      UV_PYTHON: "3.12"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
+          python-version: "3.12"
 
       - name: Verify tag matches pyproject.toml version
         run: |
@@ -47,23 +50,23 @@ jobs:
           fi
 
       - name: Sync dependencies
-        run: uv sync --frozen
+        run: uv sync --frozen --python 3.12
 
       - name: Build CoreAudio native bridge, isolated engine, and Now Playing dylib
-        run: uv run python scripts/build_coreaudio_bridge.py --verify
+        run: uv run --python 3.12 python scripts/build_coreaudio_bridge.py --verify
 
       - name: Run quick unit tests on macOS
         env:
           QT_QPA_PLATFORM: offscreen
         run: |
-          uv run pytest -q \
+          uv run --python 3.12 pytest -q \
             tests/test_macos_app_bundle.py \
             tests/test_updater.py \
             tests/test_tagging_pure_python.py
 
       - name: Build standalone Pure Player.app (.zip & .dmg)
         run: |
-          uv run --with "pyinstaller>=6.10.0" python scripts/build_macos_app.py \
+          uv run --python 3.12 --with "pyinstaller>=6.10.0" python scripts/build_macos_app.py \
             --standalone \
             --arch "${{ matrix.arch }}" \
             --zip \
@@ -84,7 +87,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Download all macOS artifacts
         uses: actions/download-artifact@v4
