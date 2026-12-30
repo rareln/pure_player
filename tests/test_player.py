@@ -991,14 +991,17 @@ def test_round55_stream_output_paced_by_lead(qapp, monkeypatch,
     while _t.monotonic() < qt_wait:
         _t.sleep(0.05)
         qapp.processEvents()
-    player.stop()
+    # Snapshot playback position & written frames BEFORE stop() — the
+    # playback worker resets player.pos_sec = 0.0 as soon as it exits.
     elapsed = _t.monotonic() - t0
+    pos_before_stop = player.pos_sec
     played = out.frames / 44100.0
+    player.stop()
     assert played > 0.3, f"stream must still advance {errs}"
     assert played <= elapsed + 0.7, (
         f"post-EQ queue unbounded: wrote {played:.2f}s of audio "
         f"in {elapsed:.2f}s of wall time")
-    assert player.pos_sec == pytest.approx(played, abs=0.2)
+    assert pos_before_stop == pytest.approx(played, abs=0.2)
 
 
 # ---------- Phase 2D-3: SleepGuard 統合（Player 経由の実経路） ------
