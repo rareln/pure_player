@@ -1,0 +1,36 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+
+# screenshots / databases / logs (検証スクショ・DB・ログはgitに入れない)
+grab*.png
+preview_*.png
+shot_*.png
+*.log
+*.db
+*.db-wal
+*.db-shm
+
+# 誤混入防止（チルダ名ディレクトリ）
+~/
+docs/ai/screenshots/
+
+# ネイティブビルド生成物（CoreAudio bridge / isolated engine: macOS で clang ビルド）
+*.dylib
+src/pure_player/core/backends/native/pure-audio-engine
+
+# ビルド / パッケージング生成物（scripts/build_icons.py / build_macos_app.py で再生成可能）
+dist/
+build/
+*.spec
+*.dmg
+assets/AppIcon.icns
+*.iconset/
+
+# 開発ローカルメモ・検証画像
+HANDOFF.md
+IDEA.md
+preview_icon_on_*.png

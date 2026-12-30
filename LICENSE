@@ -1,0 +1,40 @@
+Copyright (c) 2026 rareln
+All Rights Reserved.
+
+[日本語]
+本ソフトウェア（ソースコードおよびビルド済みバイナリを含む。以下「本ソフトウェア」）の著作権は、上記の著作権者に帰属します。
+
+1. 許可される利用
+個人による非商用目的でのダウンロード、インストール、および実行のみを許可します。
+
+2. 禁止事項
+著作権者の事前の書面による許可なく、以下の行為を行うことを禁止します。
+- 本ソフトウェア（ソースコードおよびバイナリ）の改変、翻案、二次的著作物の作成
+- 本ソフトウェアの再配布、転載、販売、貸与、または公衆送信（ミラーリングを含む）
+- 商用利用（業務での利用、収益化を目的としたサービスへの組み込み等を含む）
+
+3. 免責事項
+本ソフトウェアは「現状有姿（AS IS）」で提供され、明示的か黙示的かを問わず、商品性、特定目的への適合性、権利非侵害を含むいかなる保証も行いません。本ソフトウェアの使用または使用不能から生じたいかなる損害（データ損失、音量出力に伴うオーディオ機器・スピーカー・聴覚への影響、機器の故障、業務の中断等を含む）についても、著作権者は一切の責任を負いません。
+
+4. サードパーティ製ソフトウェア
+本ソフトウェアには、各オープンソースライセンス（LGPL-3.0、BSD、MIT、Apache-2.0、MPL-2.0 等）のもとで提供されるサードパーティ製ライブラリが含まれています。これらの権利表示およびライセンス条文は同梱の THIRD_PARTY_LICENSES.txt に記載します。本ライセンスのいかなる規定も、適用されるサードパーティ製ライセンス（LGPL-3.0 等）により利用者に付与される権利を制限するものではありません。
+
+---
+
+[English]
+The copyright of this software (including source code and compiled binaries, hereinafter "the Software") belongs to the copyright holder listed above.
+
+1. Permitted Use
+You are permitted to download, install, and execute the Software solely for personal, non-commercial use.
+
+2. Prohibited Use
+Without prior written permission from the copyright holder, you may not:
+- Modify, adapt, or create derivative works of the Software (source code or binaries).
+- Redistribute, republish, sell, rent, or publicly transmit the Software (including mirroring).
+- Use the Software for any commercial purpose (including business operations or integration into monetized services).
+
+3. Disclaimer of Warranty
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY (INCLUDING DATA LOSS, DAMAGE TO AUDIO EQUIPMENT OR SPEAKERS, HEARING INJURY, HARDWARE FAILURE, OR BUSINESS INTERRUPTION) ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+4. Third-Party Software
+The Software includes third-party libraries provided under their respective open-source licenses (including LGPL-3.0, BSD, MIT, Apache-2.0, and MPL-2.0). Their copyright notices and license texts are provided in THIRD_PARTY_LICENSES.txt. Nothing in this license restricts any rights granted to you under applicable third-party licenses (such as LGPL-3.0).

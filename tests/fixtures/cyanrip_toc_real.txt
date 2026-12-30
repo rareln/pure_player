@@ -1,0 +1,402 @@
+Checking /dev/sr0 for cdrom...
+		CDROM sensed: PIONEER  BD-RW   BDR-X13U 1.03 SCSI CD-ROM
+
+
+Opening drive...
+MusicBrainz URL:
+https://musicbrainz.org/cdtoc/attach?toc=1+14+270651+150+19161+33258+60251+86808+101693+117920+138255+159994+178878+190462+211454+231283+259118&tracks=14&id=a29WPK8I8MqkEfKDISR8siYRkbc-
+Release ID unavailable, cannot search Cover Art DB!
+Log(s) will be written to:
+    Unknown disc (4995) [FLAC]/Unknown disc (4995).log
+CUE files will be written to:
+    Unknown disc (4995) [FLAC]/Unknown disc (4995).cue
+cyanrip 0.9.3 (release)
+System device:  /dev/sr0
+Device model:   PIONEER  BD-RW   BDR-X13U 1.03 SCSI CD-ROM
+Offset:         +0 samples
+Overread:       +0 frames
+Overread mode:  fill with silence in lead-in/lead-out
+Speed:          default (unchangeable)
+C2 errors:      unsupported by drive
+Paranoia level: max
+Frame retries:  10
+HDCD decoding:  disabled
+Album Art:      none
+Outputs:        flac
+Disc tracks:    14
+Tracks to rip:  all
+DiscID:         a29WPK8I8MqkEfKDISR8siYRkbc-
+CDDB ID:        BF0E160E
+Disc MCN:       4995879933039
+Album:          Unknown disc (4995)
+AccurateRip:    found
+Total time:     01:00:06.360
+
+Gaps:
+    None signalled
+
+Tracks:
+Track 1 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:04:13.240
+    Samples:     11178468
+    Frames:      19011
+    Pregap LSN:  none
+    Start LSN:   0
+    End LSN:     19010
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      1
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/01 - Unknown track.flac
+
+Track 2 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:03:07.180
+    Samples:     8289036
+    Frames:      14097
+    Pregap LSN:  none
+    Start LSN:   19011
+    End LSN:     33107
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      2
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/02 - Unknown track.flac
+
+Track 3 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:05:59.300
+    Samples:     15871884
+    Frames:      26993
+    Pregap LSN:  none
+    Start LSN:   33108
+    End LSN:     60100
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      3
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/03 - Unknown track.flac
+
+Track 4 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:05:54.300
+    Samples:     15615516
+    Frames:      26557
+    Pregap LSN:  none
+    Start LSN:   60101
+    End LSN:     86657
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      4
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/04 - Unknown track.flac
+
+Track 5 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:03:18.180
+    Samples:     8752380
+    Frames:      14885
+    Pregap LSN:  none
+    Start LSN:   86658
+    End LSN:     101542
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      5
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/05 - Unknown track.flac
+
+Track 6 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:03:36.180
+    Samples:     9541476
+    Frames:      16227
+    Pregap LSN:  none
+    Start LSN:   101543
+    End LSN:     117769
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      6
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/06 - Unknown track.flac
+
+Track 7 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:04:31.240
+    Samples:     11956980
+    Frames:      20335
+    Pregap LSN:  none
+    Start LSN:   117770
+    End LSN:     138104
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      7
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/07 - Unknown track.flac
+
+Track 8 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:04:49.240
+    Samples:     12782532
+    Frames:      21739
+    Pregap LSN:  none
+    Start LSN:   138105
+    End LSN:     159843
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      8
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/08 - Unknown track.flac
+
+Track 9 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:04:11.240
+    Samples:     11103792
+    Frames:      18884
+    Pregap LSN:  none
+    Start LSN:   159844
+    End LSN:     178727
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      9
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/09 - Unknown track.flac
+
+Track 10 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:02:34.120
+    Samples:     6811392
+    Frames:      11584
+    Pregap LSN:  none
+    Start LSN:   178728
+    End LSN:     190311
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      10
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/10 - Unknown track.flac
+
+Track 11 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:04:39.240
+    Samples:     12343296
+    Frames:      20992
+    Pregap LSN:  none
+    Start LSN:   190312
+    End LSN:     211303
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      11
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/11 - Unknown track.flac
+
+Track 12 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:04:24.240
+    Samples:     11659452
+    Frames:      19829
+    Pregap LSN:  none
+    Start LSN:   211304
+    End LSN:     231132
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      12
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/12 - Unknown track.flac
+
+Track 13 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:06:11.360
+    Samples:     16366980
+    Frames:      27835
+    Pregap LSN:  none
+    Start LSN:   231133
+    End LSN:     258967
+  Accurip:       disc found in database (max confidence: 2)
+
+  Metadata:
+    track:      13
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/13 - Unknown track.flac
+
+Track 14 info:
+  Preemphasis:   none detected
+
+  Properties:
+    Duration:    00:02:33.120
+    Samples:     6781404
+    Frames:      11533
+    Pregap LSN:  none
+    Start LSN:   258968
+    End LSN:     270500
+  Accurip:       disc found in database (max confidence: 1)
+
+  Metadata:
+    track:      14
+    tracktotal: 14
+    disc_mcn:   4995879933039
+    discid:     a29WPK8I8MqkEfKDISR8siYRkbc-
+    cddb:       BF0E160E
+    media_type: CD
+    comment:    cyanrip 0.9.3
+    album:      Unknown disc (4995)
+    title:      Unknown track
+
+  File(s):
+    Unknown disc (4995) [FLAC]/14 - Unknown track.flac
+

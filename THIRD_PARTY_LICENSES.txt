@@ -1,0 +1,69 @@
+Pure Player — Third-Party Software Licenses
+===========================================
+
+Pure Player incorporates the following open-source third-party libraries.
+Each component remains licensed under its respective license terms below.
+
+------------------------------------------------------------------------
+1. PySide6 & shiboken6 (Qt for Python / Qt6)
+   License: GNU Lesser General Public License v3.0 (LGPL-3.0-only)
+   Source : https://code.qt.io/cgit/pyside/pyside-setup.git/
+            https://www.qt.io/download-open-source
+   Note   : Pure Player dynamically links Qt6 / PySide6 libraries in its
+            standalone macOS application bundle (.app/Contents/Frameworks).
+            Users retain all rights granted under the LGPL-3.0, including
+            replacing or relinking the dynamically linked Qt6 libraries.
+            Full LGPL-3.0 text: https://www.gnu.org/licenses/lgpl-3.0.txt
+
+------------------------------------------------------------------------
+2. Python Standard Runtime (CPython 3.12+)
+   License: Python Software Foundation License Version 2 (PSF-2.0)
+   Source : https://www.python.org/
+
+------------------------------------------------------------------------
+3. NumPy
+   License: BSD 3-Clause License (and bundled 0BSD/MIT/Zlib/CC0 components)
+   Copyright (c) 2005-2026, NumPy Developers.
+   Source : https://numpy.org/
+
+------------------------------------------------------------------------
+4. SciPy
+   License: BSD 3-Clause License
+   Copyright (c) 2001-2002 Enthought, Inc. 2003-2026, SciPy Developers.
+   Source : https://scipy.org/
+
+------------------------------------------------------------------------
+5. Requests
+   License: Apache License 2.0
+   Copyright 2019 Kenneth Reitz / Requests Contributors.
+   Source : https://requests.readthedocs.io/
+
+------------------------------------------------------------------------
+6. urllib3
+   License: MIT License
+   Copyright (c) 2008-2026 Andrey Petrov and contributors.
+   Source : https://urllib3.readthedocs.io/
+
+------------------------------------------------------------------------
+7. charset-normalizer
+   License: MIT License
+   Copyright (c) 2019 TAHRI Ahmed R.
+   Source : https://github.com/jawah/charset_normalizer
+
+------------------------------------------------------------------------
+8. idna
+   License: BSD 3-Clause License
+   Copyright (c) 2013-2026, Kim Davies and contributors.
+   Source : https://github.com/kjd/idna
+
+------------------------------------------------------------------------
+9. certifi
+   License: Mozilla Public License 2.0 (MPL-2.0)
+   Source : https://github.com/certifi/python-certifi
+   Note   : Included unmodified. Full MPL-2.0 text:
+            https://www.mozilla.org/en-US/MPL/2.0/
+
+------------------------------------------------------------------------
+External Optional Runtime Tools (NOT bundled in Pure Player):
+- FFmpeg / ffprobe (installed separately by the user via Homebrew or OS package manager)
+- BlackHole 2ch (optional macOS virtual audio driver installed separately by the user)

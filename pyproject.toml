@@ -1,0 +1,49 @@
+[project]
+name = "pure-player"
+version = "1.8.0"
+description = "Audiophile bit-perfect library player: Direct RAM-to-DAC (CoreAudio Hog/Int & ALSA hw:), DoP v1.1 DSD, Pure Silence, 64-bit EQ, CUE gapless, radio, system capture (PySide6)"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "rareln" }]
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.1.0",
+    "pyside6>=6.12.0",
+    "requests>=2.34.2",
+    "scipy>=1.14",
+]
+
+[project.urls]
+Homepage = "https://github.com/rareln/pure_player"
+Repository = "https://github.com/rareln/pure_player"
+Releases = "https://github.com/rareln/pure_player/releases"
+
+[project.scripts]
+pure-player = "pure_player:main"
+pure-player-daemon = "pure_player.daemon:main"
+
+[build-system]
+requires = ["uv_build>=0.11.15,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-qt>=4.5.0",
+    "ruff>=0.15.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+qt_api = "pyside6"
+filterwarnings = [
+    "ignore:libpyside.*Failed to disconnect:RuntimeWarning",
+]
+
+[tool.ruff]
+line-length = 79
+src = ["src", "tests", "tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B"]
+ignore = ["E501"]
