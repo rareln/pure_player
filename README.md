@@ -1,3 +1,4 @@
+<img width="3071" height="1771" alt="screenshot" src="https://github.com/user-attachments/assets/29453cb2-2374-497d-bf88-f3468d93f727" />
 <div align="center">
 
 <img src="assets/pure_player.png" alt="Pure Player" width="112" />
