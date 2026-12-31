@@ -475,12 +475,48 @@ class _Handler(BaseHTTPRequestHandler):
                     break
                 chunks.append(part)
                 pos += part.shape[0]
-                if self._client_gone():
+                if pos < frames_total and self._client_gone():
                     # the hangup may never surface as a write error
                     # (small payloads fit the socket buffer) — the
-                    # MSG_PEEK probe catches it like phase3B-3 does
+                    # MSG_PEEK probe catches it like phase3B-3 does.
+                    # Only probe while more frames remain: after the
+                    # final frame is flushed, a fast client legitimately
+                    # closes its socket (EOF) upon reading Content-Length.
                     err = "client disconnected"
                     break
+            if err is None and pos >= frames_total and chunks:
+                # Commit full RAM cache / seek tail BEFORE releasing read_sem
+                # so an immediate prefix-backfill request always observes the
+                # completed tail entry without racing.
+                full = np.concatenate(chunks, axis=0)
+                disc_id = str(disc.get("discid", ""))
+                tails = getattr(self, "stream_tails", None)
+                flock = getattr(self, "flight_lock", None)
+                if start_frame == 0 and end_frame is None:
+                    try:
+                        self.manager.ram_store(disc_id, n, full)
+                    except Exception:
+                        pass
+                elif start_frame > 0 and end_frame is None and \
+                        tails is not None and flock is not None:
+                    with flock:
+                        tails.clear()
+                        tails[(disc_id, n)] = (start_frame, full)
+                elif start_frame == 0 and end_frame is not None and \
+                        tails is not None and flock is not None:
+                    merged = None
+                    with flock:
+                        ent = tails.get((disc_id, n))
+                        if ent is not None and ent[0] == end_frame \
+                                and full.shape[0] == end_frame:
+                            merged = np.concatenate(
+                                [full, ent[1]], axis=0)
+                            tails.pop((disc_id, n), None)
+                    if merged is not None:
+                        try:
+                            self.manager.ram_store(disc_id, n, merged)
+                        except Exception:
+                            pass
         except Exception as exc:            # defensive (no crash)
             err = str(exc)
         finally:
@@ -495,36 +531,6 @@ class _Handler(BaseHTTPRequestHandler):
                         pass
             if have_sem and sem is not None:
                 sem.release()
-        if err is None and pos >= frames_total:
-            full = np.concatenate(chunks, axis=0)
-            disc_id = str(disc.get("discid", ""))
-            tails = getattr(self, "stream_tails", None)
-            flock = getattr(self, "flight_lock", None)
-            if start_frame == 0 and end_frame is None:
-                try:
-                    self.manager.ram_store(disc_id, n, full)
-                except Exception:
-                    pass
-            elif start_frame > 0 and end_frame is None and \
-                    tails is not None and flock is not None:
-                with flock:
-                    tails.clear()
-                    tails[(disc_id, n)] = (start_frame, full)
-            elif start_frame == 0 and end_frame is not None and \
-                    tails is not None and flock is not None:
-                merged = None
-                with flock:
-                    ent = tails.get((disc_id, n))
-                    if ent is not None and ent[0] == end_frame \
-                            and full.shape[0] == end_frame:
-                        merged = np.concatenate(
-                            [full, ent[1]], axis=0)
-                        tails.pop((disc_id, n), None)
-                if merged is not None:
-                    try:
-                        self.manager.ram_store(disc_id, n, merged)
-                    except Exception:
-                        pass
 
 
 def _local_track_path(manager, n: int) -> str:

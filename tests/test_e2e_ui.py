@@ -5490,12 +5490,39 @@ def test_round56_route_toggles_repin_capture_input(win, qtbot,
         "re-pin must run with restart-on-fail allowed")
 
 
-def test_batch7_footer_play_follows_radio_selection(win, qtbot):
+def test_batch7_footer_play_follows_radio_selection(win, qtbot, monkeypatch):
     """Batch7 fix 6: on the Internet Radio page while stopped the
     footer ▶ starts the selected station (its best stream — or the
     inline-selected quality); with nothing selected, the first grid
     station. While playing, ▶ stays pause/resume."""
-    from pure_player.core import radio_data
+    import numpy as _np
+
+    from pure_player.core import decoder, radio_data
+
+    class _StubStream:
+        def __init__(self, url, **_kw):
+            self.url = url
+            self.rate = 44100
+            self.channels = 2
+            self.meta = {}
+            self.detected = {"codec": "FLAC", "rate": 44100, "channels": 2}
+            self.alive = False
+
+        def start(self):
+            self.alive = True
+
+        def wait_detected(self, _timeout=0.0):
+            return dict(self.detected)
+
+        def read(self):
+            if not self.alive:
+                return None
+            return _np.zeros((4410, 2), dtype=_np.float64)
+
+        def stop(self):
+            self.alive = False
+
+    monkeypatch.setattr(decoder, "FFStream", _StubStream)
 
     _nav(win, "radio")
     page = win.radioPage
