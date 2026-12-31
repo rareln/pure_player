@@ -230,6 +230,19 @@ void ca_get_hal_diag(CaHalDiag *out);
  * test mSampleTime discontinuity (slip) detection on Linux. */
 int ca_test_render_ex(void *dst, int nbytes, double sample_time);
 
+/* Test helpers (v1.8.2): configure multi-channel / non-interleaved hardware
+ * output layout and render from the lock-free direct/ring source on Linux.
+ * `ch_left` / `ch_right` are 0-based hardware output channel indices. */
+void ca_test_set_hw_layout(int src_channels, int hw_channels,
+                           int non_interleaved, int ch_left, int ch_right);
+
+/* Render `nframes` into an interleaved multi-channel buffer (when
+ * non_interleaved == 0, `dst` holds `nframes * hw_channels * sample_bytes`),
+ * or into `nb` planar channel buffers via `ca_test_render_planar`. */
+int ca_test_render_multich(void *dst, int nbytes, double sample_time);
+int ca_test_render_planar(void **bufs, const int *sizes, int nb,
+                          double sample_time);
+
 /* Returns 1 if the most recent ca_close() verified clean device stop,
  * Mixable physical format restoration, and HogMode release; 0 if any step
  * could not be confirmed (caller may restart isolated engine to guarantee

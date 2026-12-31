@@ -1797,6 +1797,17 @@ class SettingsDialog(QDialog):
     def sync_dac_choice(self) -> None:
         self._fill_dacs()
 
+    def sync_mode_choice(self) -> None:
+        p = self.win.player
+        eff_mode = (
+            "desktop"
+            if (p.mode == "pure" and getattr(p, "_alsa_failed", False))
+            else p.mode
+        )
+        self.cmbMode.blockSignals(True)
+        self.cmbMode.setCurrentIndex(0 if eff_mode == "pure" else 1)
+        self.cmbMode.blockSignals(False)
+
     # ---------- SysOptimizer ----------
     def _optimizer_tab(self) -> QWidget:
         w = QWidget()
@@ -2849,8 +2860,13 @@ class SettingsDialog(QDialog):
 
             idx = self.cmbRecent.findData(_safe_int("recent_days", 90))
             self.cmbRecent.setCurrentIndex(max(0, idx))
-            self.cmbMode.setCurrentIndex(
-                0 if self.win.player.mode == "pure" else 1)
+            eff_mode = (
+                "desktop"
+                if (self.win.player.mode == "pure"
+                    and getattr(self.win.player, "_alsa_failed", False))
+                else self.win.player.mode
+            )
+            self.cmbMode.setCurrentIndex(0 if eff_mode == "pure" else 1)
             self._fill_dacs()
             bi = self.cmbBuffer.findData(
                 _safe_int("pure_buffer_us", 500000))

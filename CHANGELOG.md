@@ -4,6 +4,19 @@ Pure Player の全バージョン更新履歴です。
 
 ---
 
+### v1.8.2（2026-12-31）— iMac Pro / RME Babyface Pure Direct 対応強化・macOS 13+ ネイティブ互換・モード切替デッドロック修正
+- **CoreAudio Pure Direct のマルチチャンネル ＆ RME 公式ドライバ完全対応**（`coreaudio_bridge.c` / `coreaudio_bridge.h`）:
+  - 物理フォーマット選定を `mChannelsPerFrame >= ch`（2ch 完全一致最優先 → 最小の余剰 ch を選択）・`Non-Interleaved`・複数モノラルストリーム・`VirtualFormat` フォールバックへ拡張し、RME Babyface（12ch / 10ch / 6ch 等の多チャンネル出力ストリーム）での Pure Direct 出力に対応。
+  - `ca_open()` 時に `kAudioStreamPropertyVirtualFormat` を実測検証して IOProc が実際に要求する形式（Integer / Float32）とチャンネル構成を確定し、Mixable Integer 公開ドライバでの形式不整合・無音を根治。
+  - `kAudioDevicePropertyPreferredChannelsForStereo` に連動するリアルタイム安全（`NO malloc / NO lock / NO float`）なマルチチャンネル展開・Non-Interleaved 展開レンダラーを実装（従来の 2ch DAC はゼロオーバーヘッド高速パスを完全維持）。
+  - `HogMode` 非対応の DriverKit / 多クライアント環境でも HAL ダイレクト出力を継続できるよう頑健化し、`ca_close()` の Mixable 復元もストリーム自身のチャンネル数で実施。
+- **macOS ネイティブ 3 バイナリの最小 OS バージョン整合**（`scripts/build_coreaudio_bridge.py`）:
+  - `libcoreaudio_bridge.dylib` / `pure-audio-engine` / `libmacos_nowplaying.dylib` のビルド引数へ `-mmacosx-version-min=13.0` を明示追加し、`Info.plist`（`LSMinimumSystemVersion = 13.0`）と一致させて macOS 13 / 14 環境（Intel iMac Pro 等）での dyld ロード失敗を解消。
+- **Pure Direct 失敗後のモード切替デッドロック修正**（`player.py` / `main_window.py` / `settings_dialog.py`）:
+  - 排他出力のオープン失敗で共有出力へフォールバックした後、ヘッダーや設定ダイアログから `Pure Direct` を選び直しても即座に `Desktop / DSP` へ弾き戻されて切り替え不能になる不具合を修正（再選択時および停止時に失敗フラグをクリアし、ヘッダー・音量ロック・設定ダイアログ表示を完全同期）。
+- **RME 公式ドライバの DAC 自動判別 ＆ 診断ログ強化**（`base.py` / `coreaudio_output.py`）:
+  - `AppleUSBAudioEngine` UID に加えて USB / Thunderbolt / FireWire transport およびベンダー/製品名（`RME` / `Babyface` / `Fireface` 等）でも外部 DAC を自動認識し、ブリッジ読込・オープン失敗時の詳細を `stderr` へ出力。
+
 ### v1.8.1（2026-12-31）— フッター UI 精密整列（NOW PLAYING 3 行揃え・スピーカーアイコン拡大＆近接）・リモート CD サーバーキャッシュ修正
 - **フッター NOW PLAYING エリアの水平ライン整列＆行間バランス調整**（`player_bar.py`）:
   - 左下 NOW PLAYING ブロック（ジャケット 64×64px 横）の 3 行（曲名・アルバム名・アーティスト名）の行高と配置を最適化し、**曲名の上辺＝ジャケットの上辺（0px 誤差）**、**アーティスト名の下辺＝ジャケットの下辺（0px 誤差）** に完全合致させつつ、3 行間に均等で読みやすい余白を配分。

@@ -1,6 +1,6 @@
 [project]
 name = "pure-player"
-version = "1.8.1"
+version = "1.8.2"
 description = "Audiophile bit-perfect library player: Direct RAM-to-DAC (CoreAudio Hog/Int & ALSA hw:), DoP v1.1 DSD, Pure Silence, 64-bit EQ, CUE gapless, radio, system capture (PySide6)"
 readme = "README.md"
 license = { file = "LICENSE" }

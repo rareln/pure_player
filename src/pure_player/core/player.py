@@ -112,7 +112,9 @@ class Player(QObject):
         self.devices = (
             [OutputDevice(
                 d.id, d.name,
-                "coreaudio" if d.kind == "coreaudio" else "alsa-hw")
+                "coreaudio" if d.kind == "coreaudio" else "alsa-hw",
+                bool(getattr(d, "is_default", False)),
+                int(getattr(d, "transport", 0) or 0))
              for d in self.alsa_devices]
             + pulse_sinks())
         self.queue: list[TrackRef] = []
@@ -1317,7 +1319,7 @@ class Player(QObject):
 
     # ---------- mode / device ----------
     def set_mode(self, mode: str) -> None:
-        if mode == self.mode:
+        if mode == self.mode and not (mode == "pure" and self._alsa_failed):
             return
         with self._ctl:
             self.mode = mode
@@ -1416,6 +1418,7 @@ class Player(QObject):
                 # the baloo resume) — a started caffeinate child may
                 # never outlive the playback thread.
                 self.sleep_guard.stop()
+                self._alsa_failed = False
                 self.current = None
                 self.pos_sec = 0.0
                 self.stateChanged.emit("stopped")
@@ -1903,6 +1906,15 @@ class Player(QObject):
             self.eq_state.forced_bypass = True
             self.pathChanged.emit()
             return out
+        try:
+            sys.stderr.write(
+                f"[pure-player] CoreAudio Pure Direct open failed "
+                f"(dev={dev.name!r} uid={dev.id!r} rate={rate} ch={ch} "
+                f"bits={req_bits} isolated={use_isolated}): "
+                f"{out.last_error}\n")
+            sys.stderr.flush()
+        except Exception:
+            pass
         self.errorRaised.emit(
             "CoreAudio 排他出力を開けませんでした "
             f"（{out.last_error}） — 共有出力へ切り替えます")

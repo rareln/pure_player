@@ -641,6 +641,7 @@ class NativeBridge:
 
 _BRIDGE: NativeBridge | None = None
 _BRIDGE_TRIED = False
+_BRIDGE_LOAD_ERROR = ""
 
 
 def bridge_path() -> Path:
@@ -648,18 +649,33 @@ def bridge_path() -> Path:
     return runtime.native_binary_path("libcoreaudio_bridge.dylib")
 
 
+def bridge_load_error() -> str:
+    return _BRIDGE_LOAD_ERROR
+
+
 def load_bridge() -> NativeBridge | None:
-    global _BRIDGE, _BRIDGE_TRIED
+    global _BRIDGE, _BRIDGE_TRIED, _BRIDGE_LOAD_ERROR
     if _BRIDGE_TRIED:
         return _BRIDGE
     _BRIDGE_TRIED = True
     path = bridge_path()
     if not path.exists():
+        _BRIDGE_LOAD_ERROR = f"not found: {path}"
         return None
     try:
         _BRIDGE = NativeBridge(ctypes.CDLL(str(path)))
-    except (OSError, AttributeError):
+        _BRIDGE_LOAD_ERROR = ""
+    except (OSError, AttributeError) as exc:
         _BRIDGE = None
+        _BRIDGE_LOAD_ERROR = str(exc)
+        try:
+            import sys as _sys
+            _sys.stderr.write(
+                f"[pure-player] libcoreaudio_bridge.dylib load failed "
+                f"({path}): {exc}\n")
+            _sys.stderr.flush()
+        except Exception:
+            pass
     return _BRIDGE
 
 
@@ -702,7 +718,8 @@ def list_coreaudio_devices(bridge=None) -> list[OutputDevice]:
     return [
         OutputDevice(str(d["id"]),
                      str(d.get("name") or "CoreAudio device"),
-                     "coreaudio", bool(d.get("is_default")))
+                     "coreaudio", bool(d.get("is_default")),
+                     int(d.get("transport") or 0))
         for d in coreaudio_device_dicts(bridge)
     ]
 
@@ -881,9 +898,11 @@ class CoreAudioOutput(OutputBackend):
     def _open_unlocked(self, rate: int, channels: int) -> bool:
         bridge = self._bridge
         if bridge is None:
+            detail = bridge_load_error()
+            suffix = f" ({detail})" if detail else ""
             self.last_error = (
-                "libcoreaudio_bridge.dylib 未ビルド — macOS 上で "
-                "scripts/build_coreaudio_bridge.py を実行してください")
+                "libcoreaudio_bridge.dylib 未ビルド/読込不可 — macOS 上で "
+                f"scripts/build_coreaudio_bridge.py を実行してください{suffix}")
             return False
         uid = self.device.id or ""
         if not uid:

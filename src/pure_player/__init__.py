@@ -5,7 +5,7 @@ from importlib.metadata import PackageNotFoundError, version
 try:
     __version__ = version("pure-player")
 except PackageNotFoundError:
-    __version__ = "1.8.1"
+    __version__ = "1.8.2"
 
 
 def main() -> int:

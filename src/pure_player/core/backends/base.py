@@ -12,7 +12,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
-MANUFACTURERS = ("RME", "M2TECH", "hiFace", "Ferrum", "TEAC",
+MANUFACTURERS = ("RME", "Babyface", "Fireface", "M2TECH", "hiFace",
+                 "Ferrum", "TEAC",
                  "Topping", "Focusrite", "MOTU", "Benchmark",
                  "AudioQuest", "DragonFly", "Holo", "Denon", "Marantz",
                  "Schiit", "SMSL", "Mola Mola", "Total Bit", "Mytek",
@@ -41,9 +42,31 @@ class OutputDevice:
     kind: str                  # 'alsa-hw' | 'sink' | 'null'
     is_default: bool = False   # macOS only: the system default output
                                # (Phase 2A-2 auto-pick fallback rule)
+    transport: int = 0         # macOS CoreAudio transport fourcc (e.g. 'usb ')
 
 
 CA_USB_UID_MARK = "AppleUSBAudioEngine"
+# CoreAudio AudioDeviceTransportType fourcc codes for external DACs:
+# 'usb ' (0x75736220), 'tblt' (0x74626C74), '1394' (0x31333934)
+CA_EXTERNAL_TRANSPORTS = (0x75736220, 0x74626C74, 0x31333934)
+_CA_BUILTIN_MARKS = ("builtin", "internal", "macbook", "imac", "studio display")
+
+
+def _is_external_coreaudio_dac(dev) -> bool:
+    """True for an external USB/Thunderbolt/FireWire or vendor-driver DAC
+    (including DriverKit/Kext drivers like RME Fireface USB whose UID does
+    not start with AppleUSBAudioEngine)."""
+    uid_l = str(getattr(dev, "id", "") or "").lower()
+    name_l = str(getattr(dev, "name", "") or "").lower()
+    if CA_USB_UID_MARK.lower() in uid_l:
+        return True
+    if any(m in uid_l for m in _CA_BUILTIN_MARKS):
+        return False
+    tr = int(getattr(dev, "transport", 0) or 0)
+    if tr in CA_EXTERNAL_TRANSPORTS:
+        return True
+    hay = f"{name_l} {uid_l}"
+    return any(mk.lower() in hay for mk in MANUFACTURERS)
 
 
 def coreaudio_devices() -> list[OutputDevice]:
@@ -55,27 +78,31 @@ def coreaudio_devices() -> list[OutputDevice]:
         return []
     try:
         from pure_player.core.backends import coreaudio_output as ca
-        if not ca.is_bridge_available():
-            return []
-        return list(ca.list_coreaudio_devices())
+        if ca.is_bridge_available():
+            return list(ca.list_coreaudio_devices())
+        from pure_player.core.backends import engine_client as ec
+        if ec.is_engine_available():
+            eng = ec.get_shared_engine()
+            if eng is not None:
+                return list(ca.list_coreaudio_devices(bridge=eng))
+        return []
     except Exception:                    # pragma: no cover - defensive
         return []
 
 
 def pick_coreaudio_dac(devices: list) -> OutputDevice | None:
-    """Automatic CoreAudio DAC choice (Phase 2A-2 rule): an external
-    USB DAC — a UID carrying AppleUSBAudioEngine — beats built-in
-    speakers (BuiltInSpeakerDevice) and HDMI/TV displays; vendor
-    names break ties like pick_usb_dac does.  No USB DAC: the system
-    DEFAULT output device wins; nothing at all: None."""
-    usb = [d for d in devices
-           if CA_USB_UID_MARK.lower() in str(d.id).lower()]
-    if usb:
+    """Automatic CoreAudio DAC choice (Phase 2A-2 + v1.8.2 RME DriverKit):
+    external USB/Thunderbolt/FireWire and vendor-driver DACs (AppleUSBAudioEngine,
+    kAudioDeviceTransportTypeUSB, or known MANUFACTURERS such as RME Babyface)
+    beat built-in speakers and HDMI/TV displays; vendor names break ties like
+    pick_usb_dac does. No external DAC: system DEFAULT wins; nothing: None."""
+    ext = [d for d in devices if _is_external_coreaudio_dac(d)]
+    if ext:
         for mk in MANUFACTURERS:
-            for d in usb:
+            for d in ext:
                 if mk.lower() in f"{d.name} {d.id}".lower():
                     return d
-        return usb[0]
+        return ext[0]
     for d in devices:
         if getattr(d, "is_default", False):
             return d
@@ -150,7 +177,7 @@ def _detect_dac_macos() -> tuple[str, list[OutputDevice]]:
     dac = pick_coreaudio_dac(devices)
     if dac is None:
         return "No USB DAC (onboard)", devices
-    if CA_USB_UID_MARK.lower() in str(dac.id).lower():
+    if _is_external_coreaudio_dac(dac):
         for mk in MANUFACTURERS:
             if mk.lower() in dac.name.lower():
                 return _pretty(dac.name, mk), devices

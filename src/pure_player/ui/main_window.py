@@ -1568,6 +1568,8 @@ class MainWindow(
         self.player.set_mode(mode)
         self.bar.set_bit_perfect_lock(mode == "pure")
         self.header.set_mode(mode)
+        if self._settings_dlg is not None:
+            self._settings_dlg.sync_mode_choice()
         # batch2: the engine owns the RUNTIME EQ bypass now — mirror
         # the effective state onto the EQ page button
         self.console.eq.sync_bypass()
@@ -2287,12 +2289,20 @@ class MainWindow(
                   "the 64-bit EQ is not applied")
             if blocked else "")
         self.direct.set_paths(self._cover_in_text(), engine)
-        # batch2 (H-05): if the ALSA exclusive open FAILED at track
-        # start, the engine silently runs PipeWire/Null — the header
-        # mode segment must show what is REAL, not the requested
-        # Pure Direct (and the EQ bypass display follows suit).
+        # batch2 (H-05) + v1.8.2: if the exclusive open FAILED at track
+        # start, the engine runs shared output — sync header, volume lock,
+        # and Settings mode selector so the user sees reality AND can retry
+        # switching back to Pure Direct without getting deadlocked.
         if getattr(p, "_alsa_failed", False) and p.mode == "pure":
             self.header.set_mode("desktop")
+            self.bar.set_bit_perfect_lock(False)
+            if self._settings_dlg is not None:
+                self._settings_dlg.sync_mode_choice()
+        elif p.mode == "pure":
+            self.header.set_mode("pure")
+            self.bar.set_bit_perfect_lock(True)
+            if self._settings_dlg is not None:
+                self._settings_dlg.sync_mode_choice()
         self.console.eq.sync_bypass()
         if (item is not None
                 and getattr(item.fmt, "kind", "") == "radio"

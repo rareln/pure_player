@@ -209,7 +209,13 @@ alignas(CA_CACHELINE) static atomic_llong g_sample_slips; /* mSampleTime slips *
 static int g_sample_time_valid = 0;       /* IOProc-only state */
 static double g_expected_sample_time = 0.0; /* IOProc-only state */
 CA_MAYBE_UNUSED static int g_dirty; /* resources to release remain */
-static int g_bpf;                   /* bytes per frame (negotiated) */
+static int g_bpf;                   /* source-channel bytes per frame */
+static int g_src_channels = 2;      /* source interleaved channels (1 or 2) */
+static int g_hw_channels = 2;       /* IOProc stream channels (>= g_src_channels) */
+static int g_hw_non_interleaved = 0;/* 1 = planar / non-interleaved buffers */
+static int g_hw_multi_mono = 0;     /* 1 = multiple 1ch mono output streams */
+static int g_hw_sample_bytes = 4;   /* bytes per sample slot (2, 3, or 4) */
+static int g_ch_map[2] = {0, 1};    /* 0-based hw L/R destination channels */
 static int g_dst_pcm_fmt = CA_PCM_S32LE; /* negotiated CA_PCM_* code */
 static int g_defer_start = 0;       /* 1 = defer AudioDeviceStart to ca_start_io */
 CA_MAYBE_UNUSED static int g_io_started_hw = 0; /* 1 = AudioDeviceStart ran */
@@ -226,6 +232,7 @@ static int g_stream_latency = 0;
 static int g_stream_usage_applied = 0;
 static int g_power_hint_applied = 0;
 CA_MAYBE_UNUSED static unsigned int g_target_buf_idx = 0;
+CA_MAYBE_UNUSED static unsigned int g_num_out_streams = 0;
 static atomic_int g_app_nap_active;
 static atomic_int g_iokit_sleep_active;
 static char g_error[CA_ERRMSG_LEN];
@@ -1144,13 +1151,12 @@ int ca_direct_seek(long long byte_offset)
 /* NO malloc / free / lock / log / CF / ObjC inside this function!     */
 /* ------------------------------------------------------------------ */
 
-static void track_sample_time(double sample_time, size_t nbytes)
+static void track_sample_time_frames(double sample_time, size_t nframes)
 {
-    int bpf = g_bpf;
-    if (bpf <= 0 || nbytes == 0) {
+    if (nframes == 0) {
         return;
     }
-    double frames = (double)(nbytes / (size_t)bpf);
+    double frames = (double)nframes;
     if (!g_sample_time_valid) {
         g_expected_sample_time = sample_time + frames;
         g_sample_time_valid = 1;
@@ -1162,6 +1168,15 @@ static void track_sample_time(double sample_time, size_t nbytes)
         atomic_fetch_add_explicit(&g_sample_slips, 1, memory_order_relaxed);
     }
     g_expected_sample_time = sample_time + frames;
+}
+
+static void track_sample_time(double sample_time, size_t nbytes)
+{
+    int bpf = g_bpf;
+    if (bpf <= 0 || nbytes == 0) {
+        return;
+    }
+    track_sample_time_frames(sample_time, nbytes / (size_t)bpf);
 }
 
 static void render_direct_buffer(char *dst, size_t n)
@@ -1369,6 +1384,160 @@ static void render_ring_buffer(char *dst, size_t n)
     atomic_store_explicit(&g_ring.tail, tail, memory_order_release);
 }
 
+/* Real-time bit-exact expansion from source PCM (g_src_channels interleaved)
+ * into a multi-channel interleaved hardware buffer (e.g. RME Babyface 12ch).
+ * Unused hardware channels are zero-filled; active L/R slots are placed at
+ * g_ch_map[0] / g_ch_map[1] with zero malloc, zero locks, and zero float math.
+ * Returns number of hardware frames rendered. */
+static size_t render_interleaved_multich_ex(char *dst, size_t dst_bytes,
+                                            int hw_ch, int direct)
+{
+    int src_ch = g_src_channels > 0 ? g_src_channels : 2;
+    if (hw_ch < src_ch) {
+        hw_ch = src_ch;
+    }
+    int sb = g_hw_sample_bytes > 0 ? g_hw_sample_bytes : 4;
+    size_t hw_bpf = (size_t)hw_ch * (size_t)sb;
+    size_t src_bpf = (size_t)src_ch * (size_t)sb;
+    if (dst == NULL || dst_bytes == 0) {
+        return 0;
+    }
+    if (hw_bpf == 0 || src_bpf == 0 || dst_bytes < hw_bpf) {
+        memset(dst, 0, dst_bytes);
+        return 0;
+    }
+    memset(dst, 0, dst_bytes);
+    size_t total_frames = dst_bytes / hw_bpf;
+    int map0 = (g_ch_map[0] >= 0 && g_ch_map[0] < hw_ch) ? g_ch_map[0] : 0;
+    int map1 = (g_ch_map[1] >= 0 && g_ch_map[1] < hw_ch)
+                   ? g_ch_map[1]
+                   : (hw_ch > 1 ? 1 : 0);
+
+    char tmp[256 * 32]; /* stack scratch: 256 frames up to 8ch × 4B */
+    size_t chunk_max = sizeof(tmp) / src_bpf;
+    if (chunk_max == 0) {
+        return 0;
+    }
+    size_t done = 0;
+    while (done < total_frames) {
+        size_t nf = total_frames - done;
+        if (nf > chunk_max) {
+            nf = chunk_max;
+        }
+        size_t src_need = nf * src_bpf;
+        if (direct) {
+            render_direct_buffer(tmp, src_need);
+        } else {
+            render_ring_buffer(tmp, src_need);
+        }
+        for (size_t f = 0; f < nf; f++) {
+            const char *sp = tmp + f * src_bpf;
+            char *dp = dst + (done + f) * hw_bpf;
+            if (src_ch == 2) {
+                memcpy(dp + (size_t)map0 * (size_t)sb, sp, (size_t)sb);
+                memcpy(dp + (size_t)map1 * (size_t)sb, sp + sb, (size_t)sb);
+            } else if (src_ch == 1) {
+                memcpy(dp + (size_t)map0 * (size_t)sb, sp, (size_t)sb);
+                if (hw_ch >= 2 && map1 != map0) {
+                    memcpy(dp + (size_t)map1 * (size_t)sb, sp, (size_t)sb);
+                }
+            } else {
+                int copy_ch = src_ch < hw_ch ? src_ch : hw_ch;
+                memcpy(dp, sp, (size_t)copy_ch * (size_t)sb);
+            }
+        }
+        done += nf;
+    }
+    return total_frames;
+}
+
+static size_t render_interleaved_multich(char *dst, size_t dst_bytes,
+                                         int direct)
+{
+    return render_interleaved_multich_ex(dst, dst_bytes, g_hw_channels, direct);
+}
+
+/* Real-time bit-exact de-interleave from source PCM (g_src_channels) into
+ * planar / non-interleaved or multi-mono CoreAudio output buffers.
+ * Returns number of hardware frames rendered. */
+static size_t render_noninterleaved_buffers(char **bufs, const size_t *sizes,
+                                            unsigned int nb, int direct)
+{
+    int src_ch = g_src_channels > 0 ? g_src_channels : 2;
+    int sb = g_hw_sample_bytes > 0 ? g_hw_sample_bytes : 4;
+    if (nb == 0 || sb <= 0) {
+        return 0;
+    }
+    for (unsigned int i = 0; i < nb; i++) {
+        if (bufs[i] != NULL && sizes[i] > 0) {
+            memset(bufs[i], 0, sizes[i]);
+        }
+    }
+    unsigned int map0 = (g_ch_map[0] >= 0 && (unsigned int)g_ch_map[0] < nb)
+                            ? (unsigned int)g_ch_map[0]
+                            : 0u;
+    unsigned int map1 = (g_ch_map[1] >= 0 && (unsigned int)g_ch_map[1] < nb)
+                            ? (unsigned int)g_ch_map[1]
+                            : (nb > 1u ? 1u : 0u);
+    size_t min_bytes = sizes[map0];
+    if (src_ch >= 2 && sizes[map1] < min_bytes) {
+        min_bytes = sizes[map1];
+    }
+    size_t total_frames = min_bytes / (size_t)sb;
+    size_t src_bpf = (size_t)src_ch * (size_t)sb;
+    if (total_frames == 0 || src_bpf == 0) {
+        return 0;
+    }
+    char tmp[256 * 32];
+    size_t chunk_max = sizeof(tmp) / src_bpf;
+    if (chunk_max == 0) {
+        return 0;
+    }
+    size_t done = 0;
+    while (done < total_frames) {
+        size_t nf = total_frames - done;
+        if (nf > chunk_max) {
+            nf = chunk_max;
+        }
+        size_t src_need = nf * src_bpf;
+        if (direct) {
+            render_direct_buffer(tmp, src_need);
+        } else {
+            render_ring_buffer(tmp, src_need);
+        }
+        for (size_t f = 0; f < nf; f++) {
+            const char *sp = tmp + f * src_bpf;
+            size_t off = (done + f) * (size_t)sb;
+            if (src_ch == 2) {
+                if (bufs[map0] != NULL) {
+                    memcpy(bufs[map0] + off, sp, (size_t)sb);
+                }
+                if (bufs[map1] != NULL) {
+                    memcpy(bufs[map1] + off, sp + sb, (size_t)sb);
+                }
+            } else if (src_ch == 1) {
+                if (bufs[map0] != NULL) {
+                    memcpy(bufs[map0] + off, sp, (size_t)sb);
+                }
+                if (nb >= 2u && map1 != map0 && bufs[map1] != NULL) {
+                    memcpy(bufs[map1] + off, sp, (size_t)sb);
+                }
+            } else {
+                unsigned int copy_ch =
+                    ((unsigned int)src_ch < nb) ? (unsigned int)src_ch : nb;
+                for (unsigned int c = 0; c < copy_ch; c++) {
+                    if (bufs[c] != NULL && off + (size_t)sb <= sizes[c]) {
+                        memcpy(bufs[c] + off, sp + (size_t)c * (size_t)sb,
+                               (size_t)sb);
+                    }
+                }
+            }
+        }
+        done += nf;
+    }
+    return total_frames;
+}
+
 int ca_test_render(void *dst, int nbytes)
 {
     if (dst == NULL || nbytes <= 0) {
@@ -1393,9 +1562,82 @@ int ca_test_render_ex(void *dst, int nbytes, double sample_time)
     return ca_test_render(dst, nbytes);
 }
 
+void ca_test_set_hw_layout(int src_channels, int hw_channels,
+                           int non_interleaved, int ch_left, int ch_right)
+{
+    int sc = src_channels > 0 ? src_channels : 2;
+    int hc = hw_channels >= sc ? hw_channels : sc;
+    int sb = pcm_fmt_bytes(g_dst_pcm_fmt);
+    if (sb <= 0) {
+        sb = 4;
+    }
+    g_src_channels = sc;
+    g_hw_channels = hc;
+    g_hw_non_interleaved = non_interleaved ? 1 : 0;
+    g_hw_multi_mono = 0;
+    g_hw_sample_bytes = sb;
+    g_bpf = sc * sb;
+    g_ch_map[0] = (ch_left >= 0 && ch_left < hc) ? ch_left : 0;
+    g_ch_map[1] =
+        (ch_right >= 0 && ch_right < hc) ? ch_right : (hc > 1 ? 1 : 0);
+}
+
+int ca_test_render_multich(void *dst, int nbytes, double sample_time)
+{
+    if (dst == NULL || nbytes <= 0) {
+        return 0;
+    }
+    int direct =
+        atomic_load_explicit(&g_direct.enabled, memory_order_acquire);
+    size_t nf = 0;
+    if (g_hw_channels > g_src_channels) {
+        nf = render_interleaved_multich((char *)dst, (size_t)nbytes, direct);
+    } else {
+        if (direct) {
+            render_direct_buffer((char *)dst, (size_t)nbytes);
+        } else {
+            render_ring_buffer((char *)dst, (size_t)nbytes);
+        }
+        nf = g_bpf > 0 ? ((size_t)nbytes / (size_t)g_bpf) : 0;
+    }
+    if (sample_time >= 0.0 && nf > 0) {
+        track_sample_time_frames(sample_time, nf);
+    }
+    return nbytes;
+}
+
+int ca_test_render_planar(void **bufs, const int *sizes, int nb,
+                          double sample_time)
+{
+    if (bufs == NULL || sizes == NULL || nb <= 0) {
+        return 0;
+    }
+    char *ptrs[64];
+    size_t lens[64];
+    unsigned int count = (nb > 64) ? 64u : (unsigned int)nb;
+    for (unsigned int i = 0; i < count; i++) {
+        ptrs[i] = (char *)bufs[i];
+        lens[i] = (sizes[i] > 0) ? (size_t)sizes[i] : 0;
+    }
+    int direct =
+        atomic_load_explicit(&g_direct.enabled, memory_order_acquire);
+    size_t nf = render_noninterleaved_buffers(ptrs, lens, count, direct);
+    if (sample_time >= 0.0 && nf > 0) {
+        track_sample_time_frames(sample_time, nf);
+    }
+    return (int)nf;
+}
+
 void ca_test_set_format(int bytes_per_frame, int preroll_bytes)
 {
     g_bpf = bytes_per_frame > 0 ? bytes_per_frame : 4;
+    g_src_channels = 2;
+    g_hw_channels = 2;
+    g_hw_non_interleaved = 0;
+    g_hw_multi_mono = 0;
+    g_hw_sample_bytes = g_bpf >= 2 ? (g_bpf / 2) : 2;
+    g_ch_map[0] = 0;
+    g_ch_map[1] = 1;
     g_sample_time_valid = 0;
     atomic_store_explicit(&g_sample_slips, 0, memory_order_relaxed);
     size_t pb = preroll_bytes > 0 ? (size_t)preroll_bytes : 0;
@@ -1418,6 +1660,13 @@ void ca_test_set_pcm_format(int dst_fmt, int channels, int preroll_bytes)
     }
     int ch = channels > 0 ? channels : 2;
     g_dst_pcm_fmt = dst_fmt;
+    g_src_channels = ch;
+    g_hw_channels = ch;
+    g_hw_non_interleaved = 0;
+    g_hw_multi_mono = 0;
+    g_hw_sample_bytes = sb;
+    g_ch_map[0] = 0;
+    g_ch_map[1] = ch > 1 ? 1 : 0;
     g_bpf = ch * sb;
     g_sample_time_valid = 0;
     atomic_store_explicit(&g_sample_slips, 0, memory_order_relaxed);
@@ -1747,34 +1996,71 @@ static OSStatus ca_io_proc(AudioDeviceID inDevice,
         atomic_load_explicit(&g_direct.enabled, memory_order_acquire);
 
     UInt32 nb = outOutputData->mNumberBuffers;
-    int single_target =
-        (g_stream_usage_applied && nb > 1u && g_target_buf_idx < nb);
-    size_t rendered_bytes = 0;
+    size_t rendered_frames = 0;
 
-    for (UInt32 i = 0; i < nb; i++) {
-        char *dst = (char *)outOutputData->mBuffers[i].mData;
-        size_t n = outOutputData->mBuffers[i].mDataByteSize;
-        if (dst == NULL || n == 0) {
-            continue;
+    int runtime_planar =
+        (g_hw_non_interleaved || g_hw_multi_mono ||
+         (nb >= (UInt32)g_src_channels && g_src_channels > 1 &&
+          outOutputData->mBuffers[0].mNumberChannels == 1u &&
+          outOutputData->mBuffers[1].mNumberChannels == 1u));
+
+    if (runtime_planar) {
+        char *ptrs[64];
+        size_t lens[64];
+        UInt32 take = nb < 64u ? nb : 64u;
+        for (UInt32 i = 0; i < take; i++) {
+            ptrs[i] = (char *)outOutputData->mBuffers[i].mData;
+            lens[i] = outOutputData->mBuffers[i].mDataByteSize;
         }
-        if (single_target && i != g_target_buf_idx) {
-            memset(dst, 0, n);
-            continue;
+        for (UInt32 i = take; i < nb; i++) {
+            char *z = (char *)outOutputData->mBuffers[i].mData;
+            size_t zn = outOutputData->mBuffers[i].mDataByteSize;
+            if (z != NULL && zn > 0) {
+                memset(z, 0, zn);
+            }
         }
-        if (direct) {
-            render_direct_buffer(dst, n);
-        } else {
-            render_ring_buffer(dst, n);
-        }
-        if (rendered_bytes == 0) {
-            rendered_bytes = n;
+        rendered_frames =
+            render_noninterleaved_buffers(ptrs, lens, (unsigned int)take,
+                                          direct);
+    } else {
+        int single_target = (nb > 1u && g_target_buf_idx < nb);
+        for (UInt32 i = 0; i < nb; i++) {
+            char *dst = (char *)outOutputData->mBuffers[i].mData;
+            size_t n = outOutputData->mBuffers[i].mDataByteSize;
+            if (dst == NULL || n == 0) {
+                continue;
+            }
+            if (single_target && i != g_target_buf_idx) {
+                memset(dst, 0, n);
+                continue;
+            }
+            UInt32 buf_ch = outOutputData->mBuffers[i].mNumberChannels;
+            int eff_hw_ch =
+                (buf_ch > 0u) ? (int)buf_ch : g_hw_channels;
+            if (eff_hw_ch > g_src_channels) {
+                size_t nf = render_interleaved_multich_ex(dst, n, eff_hw_ch,
+                                                          direct);
+                if (rendered_frames == 0) {
+                    rendered_frames = nf;
+                }
+            } else {
+                if (direct) {
+                    render_direct_buffer(dst, n);
+                } else {
+                    render_ring_buffer(dst, n);
+                }
+                if (rendered_frames == 0 && g_bpf > 0) {
+                    rendered_frames = n / (size_t)g_bpf;
+                }
+            }
         }
     }
 
     /* v1.7.0: zero-cost hardware sample-time discontinuity monitor */
-    if (rendered_bytes > 0 && inOutputTime != NULL &&
+    if (rendered_frames > 0 && inOutputTime != NULL &&
         (inOutputTime->mFlags & kAudioTimeStampSampleTimeValid) != 0) {
-        track_sample_time((double)inOutputTime->mSampleTime, rendered_bytes);
+        track_sample_time_frames((double)inOutputTime->mSampleTime,
+                                 rendered_frames);
     }
     return noErr;
 }
@@ -2106,6 +2392,30 @@ int ca_list_devices(char *buf, int buflen)
 /* physical-format selection (Integer Mode + S24-in-S32 for DDCs)      */
 /* ------------------------------------------------------------------ */
 
+static int fmt_is_s24_in_32(const AudioStreamBasicDescription *f)
+{
+    if ((f->mFormatFlags & kAudioFormatFlagIsFloat) != 0 ||
+        f->mBitsPerChannel != 24) {
+        return 0;
+    }
+    int non_il = (f->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+    UInt32 expect = non_il ? 4u : (f->mChannelsPerFrame * 4u);
+    return f->mBytesPerFrame == expect;
+}
+
+static int fmt_sample_bytes(const AudioStreamBasicDescription *f)
+{
+    int non_il = (f->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
+    if (non_il) {
+        return (int)f->mBytesPerFrame;
+    }
+    if (f->mChannelsPerFrame > 0 &&
+        (f->mBytesPerFrame % f->mChannelsPerFrame) == 0) {
+        return (int)(f->mBytesPerFrame / f->mChannelsPerFrame);
+    }
+    return (int)(f->mBitsPerChannel / 8);
+}
+
 static int fmt_score(const AudioStreamRangedDescription *r, int rate,
                      int ch, int bits)
 {
@@ -2118,7 +2428,8 @@ static int fmt_score(const AudioStreamRangedDescription *r, int rate,
           (Float64)rate - 0.5 <= r->mSampleRateRange.mMaximum)) {
         return 0;
     }
-    if ((int)f->mChannelsPerFrame != ch) {
+    int hw_ch = (int)f->mChannelsPerFrame;
+    if (hw_ch < ch || hw_ch > 64) {
         return 0;
     }
     if (f->mFramesPerPacket != 1 || f->mBitsPerChannel == 0) {
@@ -2129,21 +2440,28 @@ static int fmt_score(const AudioStreamRangedDescription *r, int rate,
     }
     int is_float = (f->mFormatFlags & kAudioFormatFlagIsFloat) != 0;
     int be = (f->mFormatFlags & kAudioFormatFlagIsBigEndian) != 0;
+    int non_il = (f->mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0;
     if (be) {
         return 0;
     }
     UInt32 slot = f->mBitsPerChannel / 8;
-    int is_packed = (f->mBytesPerFrame == f->mChannelsPerFrame * slot);
+    UInt32 packed_bpf = non_il ? slot : (f->mChannelsPerFrame * slot);
+    int is_packed = (f->mBytesPerFrame == packed_bpf);
     /* v1.5.0: support 24-bit integer inside 32-bit container (commonly
      * exposed by USB Audio Class 2.0 DDCs such as M2TECH hiFace Evo Two). */
-    int is_s24_in_32 = (!is_float && f->mBitsPerChannel == 24 &&
-                        f->mBytesPerFrame == f->mChannelsPerFrame * 4);
+    int is_s24_in_32 = fmt_is_s24_in_32(f);
     if (!is_packed && !is_s24_in_32) {
         return 0;
     }
-    int base = (f->mFormatFlags & kAudioFormatFlagIsNonMixable)
-                   ? 300
-                   : 200;
+    /* Prefer exact channel match (2ch stereo DACs) first; fall back cleanly
+     * to multi-channel studio interfaces (e.g. RME Babyface 12ch/10ch/6ch)
+     * favoring the narrowest stream that covers `ch`. */
+    int ch_bonus = (hw_ch == ch) ? 500 : (400 - (hw_ch - ch));
+    if (ch_bonus < 0) {
+        ch_bonus = 0;
+    }
+    int il_bonus = non_il ? 0 : 50;
+
     if (!is_float) {
         if ((f->mFormatFlags & kAudioFormatFlagIsSignedInteger) == 0) {
             return 0;
@@ -2155,15 +2473,16 @@ static int fmt_score(const AudioStreamRangedDescription *r, int rate,
         if (w < bits) {
             return 0; /* never drop source bits */
         }
-        /* Prefer the WIDEST native integer physical format (S32 > S24 > S16):
-         * avoids disruptive USB Audio Class 2.0 AltSetting switches
-         * (e.g. s24 -> s16 on M2TECH hiFace Evo Two which can stall IOProc
-         * callbacks), preserves 100% bit-perfect left-shifted output, and
-         * allows seamless 16-bit <-> 24-bit transitions without reopening. */
-        return base + w - (is_s24_in_32 ? 1 : 0);
+        /* NonMixable Integer Mode is true hardware bit-perfect integer.
+         * Mixable Integer is scored below Float32 because CoreAudio HAL
+         * requires Float32 in IOProc whenever a stream is Mixable. */
+        int base = (f->mFormatFlags & kAudioFormatFlagIsNonMixable)
+                       ? 3000
+                       : 1500;
+        return base + ch_bonus + il_bonus + w - (is_s24_in_32 ? 1 : 0);
     }
     if (is_packed && f->mBitsPerChannel == 32) {
-        return 100; /* float32 fallback */
+        return 2000 + ch_bonus + il_bonus + 32; /* Mixable float32 */
     }
     return 0;
 }
@@ -2173,8 +2492,7 @@ static int fmt_code_of(const AudioStreamBasicDescription *f)
     if ((f->mFormatFlags & kAudioFormatFlagIsFloat) != 0) {
         return CA_PCM_F32LE;
     }
-    if (f->mBitsPerChannel == 24 &&
-        f->mBytesPerFrame == f->mChannelsPerFrame * 4) {
+    if (fmt_is_s24_in_32(f)) {
         int hi = (f->mFormatFlags & kAudioFormatFlagIsAlignedHigh) != 0;
         return hi ? CA_PCM_S24_4H : CA_PCM_S24_4L;
     }
@@ -2246,8 +2564,7 @@ static void fmt_tag_of(const AudioStreamBasicDescription *f,
         strcpy(tag, "F32LE");
         return;
     }
-    if (f->mBitsPerChannel == 24 &&
-        f->mBytesPerFrame == f->mChannelsPerFrame * 4) {
+    if (fmt_is_s24_in_32(f)) {
         int hi = (f->mFormatFlags & kAudioFormatFlagIsAlignedHigh) != 0;
         if (out_align_high != NULL) {
             *out_align_high = hi;
@@ -2370,7 +2687,12 @@ static int restore_mixable_stream(AudioStreamID stream, Float64 cur_rate,
         return 1; /* already mixable */
     }
     Float64 rate = (cur_rate > 0.0) ? cur_rate : now_asbd.mSampleRate;
-    int want_ch = (ch > 0) ? ch : (int)now_asbd.mChannelsPerFrame;
+    /* Prefer this stream's own channel count (e.g. 12ch on RME Babyface)
+     * rather than the source track's 2ch count so multi-channel interfaces
+     * always locate their native Mixable physical format on close. */
+    int want_ch = (now_asbd.mChannelsPerFrame > 0)
+                      ? (int)now_asbd.mChannelsPerFrame
+                      : ch;
     if (rate <= 0.0 || want_ch <= 0) {
         return 0;
     }
@@ -2643,6 +2965,14 @@ void ca_close(void)
     g_open_uid[0] = '\0';
     g_stream = kAudioObjectUnknown;
     g_bpf = 0;
+    g_src_channels = 2;
+    g_hw_channels = 2;
+    g_hw_non_interleaved = 0;
+    g_hw_multi_mono = 0;
+    g_hw_sample_bytes = 4;
+    g_ch_map[0] = 0;
+    g_ch_map[1] = 1;
+    g_num_out_streams = 0;
     g_dst_pcm_fmt = CA_PCM_S32LE;
     g_ring_target_bytes = 0;
     g_bits = 0;
@@ -2656,6 +2986,62 @@ void ca_close(void)
     memset(g_fmt_tag, 0, sizeof(g_fmt_tag));
     memset(&g_orig_asbd, 0, sizeof(g_orig_asbd));
     g_dirty = 0;
+}
+
+static void resolve_preferred_stereo_channels(AudioDeviceID dev, int hw_ch)
+{
+    g_ch_map[0] = 0;
+    g_ch_map[1] = (hw_ch > 1) ? 1 : 0;
+    if (dev == kAudioObjectUnknown || hw_ch <= 2) {
+        return;
+    }
+    UInt32 pref[2] = {0, 0};
+    UInt32 psz = sizeof(pref);
+    if (prop_get(dev, kAudioDevicePropertyPreferredChannelsForStereo,
+                 kAudioObjectPropertyScopeOutput, pref, &psz) == noErr &&
+        psz >= sizeof(pref) && pref[0] >= 1u && pref[1] >= 1u &&
+        (int)pref[0] <= hw_ch && (int)pref[1] <= hw_ch &&
+        pref[0] != pref[1]) {
+        g_ch_map[0] = (int)(pref[0] - 1u);
+        g_ch_map[1] = (int)(pref[1] - 1u);
+    }
+}
+
+static void apply_ioproc_stream_usage(AudioDeviceID dev,
+                                      AudioDeviceIOProcID ioproc,
+                                      UInt32 ns)
+{
+    g_stream_usage_applied = (ns <= 1u) ? 1 : 0;
+    if (ns <= 1u || ioproc == NULL ||
+        !prop_has(dev, kAudioDevicePropertyIOProcStreamUsage,
+                  kAudioObjectPropertyScopeOutput)) {
+        return;
+    }
+    size_t usz = offsetof(AudioHardwareIOProcStreamUsage, mStreamIsOn) +
+                 (size_t)ns * sizeof(UInt32);
+    AudioHardwareIOProcStreamUsage *usage =
+        (AudioHardwareIOProcStreamUsage *)calloc(1, usz);
+    if (usage == NULL) {
+        return;
+    }
+    usage->mIOProc = (void *)ioproc;
+    usage->mNumberStreams = ns;
+    if (g_hw_multi_mono) {
+        if (g_ch_map[0] >= 0 && (UInt32)g_ch_map[0] < ns) {
+            usage->mStreamIsOn[g_ch_map[0]] = 1;
+        }
+        if (g_ch_map[1] >= 0 && (UInt32)g_ch_map[1] < ns) {
+            usage->mStreamIsOn[g_ch_map[1]] = 1;
+        }
+    } else if (g_target_buf_idx < ns) {
+        usage->mStreamIsOn[g_target_buf_idx] = 1;
+    }
+    if (prop_set(dev, kAudioDevicePropertyIOProcStreamUsage,
+                 kAudioObjectPropertyScopeOutput, usage,
+                 (UInt32)usz) == noErr) {
+        g_stream_usage_applied = 1;
+    }
+    free(usage);
 }
 
 static void configure_io_buffer_frames(AudioDeviceID dev, int preserve_orig)
@@ -2833,26 +3219,64 @@ int ca_open(const char *uid, int rate, int channels,
         g_open_uid[sizeof(g_open_uid) - 1] = '\0';
         g_dirty = 1;
 
-        /* 2. hog mode (exclusive ownership) */
-        if (prop_has(g_dev, kAudioDevicePropertyHogMode,
-                     kAudioObjectPropertyScopeGlobal)) {
-            g_hog_scope = kAudioObjectPropertyScopeGlobal;
-        } else if (prop_has(g_dev, kAudioDevicePropertyHogMode,
-                            kAudioObjectPropertyScopeOutput)) {
-            g_hog_scope = kAudioObjectPropertyScopeOutput;
-        } else {
-            ca_set_error("ca_open: hog mode not available");
-            rc = CA_ERR_HOG;
-            goto fail;
+        /* 2. hog mode (exclusive ownership; optional on drivers that do not
+         *    expose writable HogMode, e.g. some DriverKit / studio drivers
+         *    such as RME Fireface USB alongside TotalMix FX) */
+        g_hog_taken = 0;
+        {
+            AudioObjectPropertyScope scopes[2] = {
+                kAudioObjectPropertyScopeGlobal,
+                kAudioObjectPropertyScopeOutput
+            };
+            for (int s = 0; s < 2; s++) {
+                AudioObjectPropertyScope sc = scopes[s];
+                AudioObjectPropertyAddress ha = {
+                    kAudioDevicePropertyHogMode, sc,
+                    kAudioObjectPropertyElementMain
+                };
+                if (!AudioObjectHasProperty(g_dev, &ha)) {
+                    continue;
+                }
+                Boolean settable = false;
+                if (AudioObjectIsPropertySettable(g_dev, &ha, &settable) !=
+                        noErr ||
+                    !settable) {
+                    continue;
+                }
+                g_hog_scope = sc;
+                pid_t pid = getpid();
+                pid_t holder = -1;
+                UInt32 hsz = sizeof(holder);
+                if (prop_get(g_dev, kAudioDevicePropertyHogMode, sc,
+                             &holder, &hsz) == noErr) {
+                    if (holder == pid) {
+                        g_hog_taken = 1;
+                        break;
+                    }
+                    if (holder > 0 && holder != pid) {
+                        ca_set_error("ca_open: hog mode held by pid %d",
+                                     (int)holder);
+                        rc = CA_ERR_HOG;
+                        goto fail;
+                    }
+                }
+                OSStatus hst = prop_set(g_dev, kAudioDevicePropertyHogMode,
+                                        sc, &pid, (UInt32)sizeof(pid));
+                if (hst == noErr) {
+                    g_hog_taken = 1;
+                    break;
+                }
+                if (hst != kAudioHardwareUnsupportedOperationError &&
+                    hst != kAudioHardwareUnknownPropertyError &&
+                    hst != kAudioHardwareIllegalOperationError) {
+                    char stbuf[32];
+                    format_osstatus((int)hst, stbuf);
+                    ca_set_error("ca_open: hog mode refused (%s)", stbuf);
+                    rc = CA_ERR_HOG;
+                    goto fail;
+                }
+            }
         }
-        pid_t pid = getpid();
-        if (prop_set(g_dev, kAudioDevicePropertyHogMode, g_hog_scope,
-                     &pid, (UInt32)sizeof(pid)) != noErr) {
-            ca_set_error("ca_open: hog mode refused");
-            rc = CA_ERR_HOG;
-            goto fail;
-        }
-        g_hog_taken = 1;
     }
 
     /* 3. sample-rate following (up to 768 kHz / 1536 kHz hardware cap) */
@@ -2909,57 +3333,126 @@ int ca_open(const char *uid, int rate, int channels,
         }
     }
 
-    /* 4. Integer Mode physical-format selection (incl. S24-in-S32) */
-    UInt32 sbytes = 0;
-    AudioObjectID *streams = (AudioObjectID *)prop_read_array(
-        g_dev, kAudioDevicePropertyStreams,
-        kAudioObjectPropertyScopeOutput, &sbytes);
-    if (streams == NULL) {
-        ca_set_error("ca_open: device has no output streams");
-        rc = CA_ERR_FORMAT;
-        goto fail;
-    }
-    UInt32 ns = sbytes / (UInt32)sizeof(AudioObjectID);
+    /* 4. Physical / virtual format selection (supports 2ch stereo DACs,
+     *    multi-channel studio interfaces like RME Babyface 12ch/10ch/6ch,
+     *    non-interleaved streams, and multi-mono streams). */
     AudioStreamRangedDescription best_ranged;
     memset(&best_ranged, 0, sizeof(best_ranged));
     AudioStreamID best_stream = kAudioObjectUnknown;
     UInt32 best_stream_idx = 0;
+    UInt32 ns = 0;
     int best_score = 0;
-    for (UInt32 i = 0; i < ns; i++) {
-        UInt32 fbytes = 0;
-        AudioStreamRangedDescription *fmts =
-            (AudioStreamRangedDescription *)prop_read_array(
-                streams[i],
-                kAudioStreamPropertyAvailablePhysicalFormats,
-                kAudioObjectPropertyScopeGlobal, &fbytes);
-        if (fmts == NULL) {
+    int multi_mono = 0;
+    int from_virtual = 0;
+
+    int max_probe_tries = g_rate_changed ? 4 : 1;
+    for (int ptry = 0; ptry < max_probe_tries && best_score == 0; ptry++) {
+        if (ptry > 0) {
+            sleep_ms(50); /* allow RME/UAC2 stream rebuild across rate bands */
+        }
+        UInt32 sbytes = 0;
+        AudioObjectID *streams = (AudioObjectID *)prop_read_array(
+            g_dev, kAudioDevicePropertyStreams,
+            kAudioObjectPropertyScopeOutput, &sbytes);
+        if (streams == NULL) {
             continue;
         }
-        UInt32 nf =
-            fbytes / (UInt32)sizeof(AudioStreamRangedDescription);
-        for (UInt32 f = 0; f < nf; f++) {
-            int sc = fmt_score(&fmts[f], rate, channels, requested_bits);
-            if (sc > best_score) {
-                best_score = sc;
-                best_ranged = fmts[f];
-                best_stream = (AudioStreamID)streams[i];
-                best_stream_idx = i;
+        ns = sbytes / (UInt32)sizeof(AudioObjectID);
+        for (UInt32 i = 0; i < ns; i++) {
+            UInt32 fbytes = 0;
+            AudioStreamRangedDescription *fmts =
+                (AudioStreamRangedDescription *)prop_read_array(
+                    streams[i],
+                    kAudioStreamPropertyAvailablePhysicalFormats,
+                    kAudioObjectPropertyScopeGlobal, &fbytes);
+            if (fmts == NULL) {
+                continue;
+            }
+            UInt32 nf =
+                fbytes / (UInt32)sizeof(AudioStreamRangedDescription);
+            for (UInt32 f = 0; f < nf; f++) {
+                int sc = fmt_score(&fmts[f], rate, channels, requested_bits);
+                if (sc > best_score) {
+                    best_score = sc;
+                    best_ranged = fmts[f];
+                    best_stream = (AudioStreamID)streams[i];
+                    best_stream_idx = i;
+                }
+            }
+            free(fmts);
+        }
+        /* Fallback A: multiple 1-channel mono output streams (ns >= ch). */
+        if (best_score == 0 && ns >= (UInt32)channels && channels > 1) {
+            UInt32 fbytes = 0;
+            AudioStreamRangedDescription *fmts =
+                (AudioStreamRangedDescription *)prop_read_array(
+                    streams[0],
+                    kAudioStreamPropertyAvailablePhysicalFormats,
+                    kAudioObjectPropertyScopeGlobal, &fbytes);
+            if (fmts != NULL) {
+                UInt32 nf =
+                    fbytes / (UInt32)sizeof(AudioStreamRangedDescription);
+                for (UInt32 f = 0; f < nf; f++) {
+                    if (fmts[f].mFormat.mChannelsPerFrame != 1) {
+                        continue;
+                    }
+                    int sc = fmt_score(&fmts[f], rate, 1, requested_bits);
+                    if (sc > best_score) {
+                        best_score = sc;
+                        best_ranged = fmts[f];
+                        best_stream = (AudioStreamID)streams[0];
+                        best_stream_idx = 0;
+                        multi_mono = 1;
+                    }
+                }
+                free(fmts);
             }
         }
-        free(fmts);
+        /* Fallback B: read live VirtualFormat directly (for DriverKit /
+         * AudioServerPlugIn devices with no AvailablePhysicalFormats). */
+        if (best_score == 0) {
+            for (UInt32 i = 0; i < ns; i++) {
+                AudioStreamBasicDescription vasbd;
+                UInt32 vsz = sizeof(vasbd);
+                if (prop_get(streams[i], kAudioStreamPropertyVirtualFormat,
+                             kAudioObjectPropertyScopeGlobal, &vasbd,
+                             &vsz) != noErr) {
+                    continue;
+                }
+                AudioStreamRangedDescription vr;
+                memset(&vr, 0, sizeof(vr));
+                vr.mFormat = vasbd;
+                vr.mSampleRateRange.mMinimum = vasbd.mSampleRate;
+                vr.mSampleRateRange.mMaximum = vasbd.mSampleRate;
+                int want_c =
+                    (vasbd.mChannelsPerFrame == 1 && ns >= (UInt32)channels)
+                        ? 1
+                        : channels;
+                int sc = fmt_score(&vr, rate, want_c, requested_bits);
+                if (sc > best_score) {
+                    best_score = sc;
+                    best_ranged = vr;
+                    best_stream = (AudioStreamID)streams[i];
+                    best_stream_idx = i;
+                    multi_mono = (want_c == 1 && channels > 1) ? 1 : 0;
+                    from_virtual = 1;
+                }
+            }
+        }
+        free(streams);
     }
-    free(streams);
-    if (best_score == 0) {
+    if (best_score == 0 || best_stream == kAudioObjectUnknown) {
         ca_set_error("ca_open: no %dch/%dhz lossless format on this device",
                      channels, rate);
         rc = CA_ERR_FORMAT;
         goto fail;
     }
     g_stream = best_stream;
+    g_num_out_streams = ns;
     AudioStreamBasicDescription best_asbd = best_ranged.mFormat;
     best_asbd.mSampleRate = (Float64)rate;
-    g_int_mode =
-        (best_asbd.mFormatFlags & kAudioFormatFlagIsFloat) == 0;
+    int want_non_mixable =
+        (best_asbd.mFormatFlags & kAudioFormatFlagIsNonMixable) != 0;
 
     /* 5. adopt physical format ONLY if the stream is not already on the
      *    exact target layout — skips redundant USB SET_INTERFACE calls
@@ -2977,18 +3470,87 @@ int ca_open(const char *uid, int rate, int channels,
             orig_captured = 1;
         }
     }
-    if (!current_format_matches(g_dev, &best_asbd)) {
+    if (!from_virtual && !current_format_matches(g_dev, &best_asbd)) {
         if (prop_set(g_stream, kAudioStreamPropertyPhysicalFormat,
                      kAudioObjectPropertyScopeGlobal, &best_asbd,
                      (UInt32)sizeof(best_asbd)) == noErr) {
             g_format_changed = orig_captured;
         } else if (!current_format_matches(g_dev, &best_asbd)) {
-            ca_set_error("ca_open: device refused the %s format",
-                         g_int_mode ? "integer" : "float32");
-            rc = CA_ERR_FORMAT;
-            goto fail;
+            /* If NonMixable integer was refused (e.g. RME DriverKit without
+             * HogMode), stay on the stream's active VirtualFormat rather than
+             * aborting Pure Direct completely. */
+            AudioStreamBasicDescription fallback_v;
+            UInt32 fvsz = sizeof(fallback_v);
+            if (prop_get(g_stream, kAudioStreamPropertyVirtualFormat,
+                         kAudioObjectPropertyScopeGlobal, &fallback_v,
+                         &fvsz) == noErr &&
+                fallback_v.mFormatID == kAudioFormatLinearPCM &&
+                (fallback_v.mFormatFlags & kAudioFormatFlagIsBigEndian) == 0) {
+                best_asbd = fallback_v;
+                want_non_mixable = 0;
+            } else {
+                ca_set_error("ca_open: device refused the %s format",
+                             want_non_mixable ? "integer" : "float32");
+                rc = CA_ERR_FORMAT;
+                goto fail;
+            }
         }
     }
+
+    /* 5a. Verify the ACTUAL IOProc format via kAudioStreamPropertyVirtualFormat!
+     *     CoreAudio HAL always passes VirtualFormat buffers to AudioDeviceIOProc:
+     *     when PhysicalFormat is Mixable Integer (e.g. RME Babyface DriverKit),
+     *     VirtualFormat stays Float32 — writing raw integer bytes into a Float32
+     *     IOProc produces silence or NaN noise. */
+    AudioStreamBasicDescription io_asbd = best_asbd;
+    {
+        int vwait = 0;
+        for (;;) {
+            AudioStreamBasicDescription vasbd;
+            UInt32 vsz = sizeof(vasbd);
+            if (prop_get(g_stream, kAudioStreamPropertyVirtualFormat,
+                         kAudioObjectPropertyScopeGlobal, &vasbd,
+                         &vsz) == noErr &&
+                vasbd.mFormatID == kAudioFormatLinearPCM &&
+                (vasbd.mFormatFlags & kAudioFormatFlagIsBigEndian) == 0 &&
+                vasbd.mChannelsPerFrame >= 1 && vasbd.mBitsPerChannel >= 16) {
+                io_asbd = vasbd;
+                int v_is_int =
+                    (vasbd.mFormatFlags & kAudioFormatFlagIsFloat) == 0;
+                if (!want_non_mixable || v_is_int || vwait >= 100) {
+                    break;
+                }
+            } else if (vwait >= 100) {
+                break;
+            }
+            sleep_ms(5);
+            vwait += 5;
+        }
+    }
+    g_int_mode = (io_asbd.mFormatFlags & kAudioFormatFlagIsFloat) == 0;
+    g_dst_pcm_fmt = fmt_code_of(&io_asbd);
+    g_bits = g_int_mode ? (int)io_asbd.mBitsPerChannel : 32;
+    g_hw_multi_mono = multi_mono;
+    g_hw_non_interleaved =
+        ((io_asbd.mFormatFlags & kAudioFormatFlagIsNonInterleaved) != 0) ? 1
+                                                                         : 0;
+    g_hw_channels =
+        multi_mono ? (int)ns : (int)io_asbd.mChannelsPerFrame;
+    if (g_hw_channels < channels) {
+        ca_set_error("ca_open: stream has %dch (< requested %dch)",
+                     g_hw_channels, channels);
+        rc = CA_ERR_FORMAT;
+        goto fail;
+    }
+    g_hw_sample_bytes = fmt_sample_bytes(&io_asbd);
+    if (g_hw_sample_bytes <= 0) {
+        g_hw_sample_bytes = 4;
+    }
+    g_src_channels = channels;
+    g_channels = channels;
+    g_bpf = channels * g_hw_sample_bytes;
+    fmt_tag_of(&io_asbd, g_fmt_tag, &g_align_high);
+    resolve_preferred_stereo_channels(g_dev, g_hw_channels);
 
     /* 5b. hardware I/O buffer frame size + unity gain + PowerHint + telemetry.
      *     Preserve the true OS-default g_orig_io_frames across in-place
@@ -3038,9 +3600,10 @@ int ca_open(const char *uid, int rate, int channels,
 
     /* 6. software ring (16 KiB aligned + mlock): in deferred Direct RAM
      *    mode, allocate lazily only if ca_write() is ever used (0 wasted
-     *    mlock bytes in pure Direct RAM playback). */
+     *    mlock bytes in pure Direct RAM playback). Sized using source `g_bpf`
+     *    (2ch) even on multi-channel studio interfaces so RAM stays lean. */
     long long target = (long long)rate *
-                       (long long)best_asbd.mBytesPerFrame *
+                       (long long)g_bpf *
                        (long long)buffer_ms / 1000LL;
     g_ring_target_bytes = target;
     if (!g_defer_start) {
@@ -3066,7 +3629,7 @@ int ca_open(const char *uid, int rate, int channels,
     if (g_rate_changed && g_rate_settle_ms > 0) {
         long long pframes =
             ((long long)rate * (long long)g_rate_settle_ms) / 1000LL;
-        size_t pbytes = (size_t)(pframes * (long long)best_asbd.mBytesPerFrame);
+        size_t pbytes = (size_t)(pframes * (long long)g_bpf);
         atomic_store_explicit(&g_direct.preroll_rem, pbytes,
                               memory_order_release);
         if (pbytes > 0) {
@@ -3077,12 +3640,6 @@ int ca_open(const char *uid, int rate, int channels,
 
     /* 6c. suppress macOS App Nap & system/display sleep via IOKit */
     (void)ca_begin_realtime_activity();
-
-    g_bpf = (int)best_asbd.mBytesPerFrame;
-    g_dst_pcm_fmt = fmt_code_of(&best_asbd);
-    g_bits = g_int_mode ? (int)best_asbd.mBitsPerChannel : 32;
-    g_channels = channels;
-    fmt_tag_of(&best_asbd, g_fmt_tag, &g_align_high);
 
     /* 7. Create IOProc (and start immediately unless defer_start is set) */
     if (g_rate_changed) {
@@ -3099,32 +3656,10 @@ int ca_open(const char *uid, int rate, int channels,
         rc = CA_ERR_INTERNAL;
         goto fail;
     }
-    /* v1.7.0: For multi-stream devices (ns > 1), explicitly enable ONLY the
-     * selected output stream so unused streams never run DMA transfers.
-     * Single-stream stereo DACs (RME ADI-2/4 Pro SE, M2TECH hiFace Evo Two)
-     * already have only 1 stream; skip redundant HAL property mutation. */
-    g_stream_usage_applied = (ns == 1u) ? 1 : 0;
+    /* v1.7.0 / v1.8.2: For multi-stream devices (ns > 1), explicitly enable
+     * ONLY the selected output stream(s) so unused streams never run DMA. */
     g_target_buf_idx = best_stream_idx;
-    if (ns > 1u && prop_has(g_dev, kAudioDevicePropertyIOProcStreamUsage,
-                            kAudioObjectPropertyScopeOutput)) {
-        size_t usz = offsetof(AudioHardwareIOProcStreamUsage, mStreamIsOn) +
-                     (size_t)ns * sizeof(UInt32);
-        AudioHardwareIOProcStreamUsage *usage =
-            (AudioHardwareIOProcStreamUsage *)calloc(1, usz);
-        if (usage != NULL) {
-            usage->mIOProc = (void *)g_ioproc;
-            usage->mNumberStreams = ns;
-            if (best_stream_idx < ns) {
-                usage->mStreamIsOn[best_stream_idx] = 1;
-            }
-            if (prop_set(g_dev, kAudioDevicePropertyIOProcStreamUsage,
-                         kAudioObjectPropertyScopeOutput, usage,
-                         (UInt32)usz) == noErr) {
-                g_stream_usage_applied = 1;
-            }
-            free(usage);
-        }
-    }
+    apply_ioproc_stream_usage(g_dev, g_ioproc, ns);
     g_io_started_hw = 0;
     atomic_store_explicit(&g_io_started, 0, memory_order_release);
     atomic_store_explicit(&g_io_callbacks, 0, memory_order_release);
@@ -3245,6 +3780,7 @@ int ca_start_io(void)
             start_err = AudioDeviceCreateIOProcID(
                 g_dev, ca_io_proc, NULL, &g_ioproc);
             if (start_err == noErr) {
+                apply_ioproc_stream_usage(g_dev, g_ioproc, g_num_out_streams);
                 atomic_store_explicit(&g_io_started, 0, memory_order_release);
                 atomic_store_explicit(&g_io_callbacks, 0, memory_order_release);
                 start_err = AudioDeviceStart(g_dev, g_ioproc);

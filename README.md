@@ -7,7 +7,7 @@
 **ビットパーフェクト再生・独立純 C エンジン・64-bit DSP・ライブラリ統合オーディオプレーヤー**  
 *Audiophile bit-perfect library player for macOS & Linux — featuring an isolated pure-C CoreAudio engine, Direct RAM-to-DAC integer playback, Ultra Silence mode, 64-bit float EQ, CUE gapless, Audio CD, lossless Internet Radio, and System Capture.*
 
-[![version](https://img.shields.io/badge/version-1.8.1-D4A359)](https://github.com/rareln/pure_player/releases)
+[![version](https://img.shields.io/badge/version-1.8.2-D4A359)](https://github.com/rareln/pure_player/releases)
 [![platform](https://img.shields.io/badge/platform-macOS%20(Apple%20Silicon%20%7C%20Intel)%20%7C%20Linux-1E2430)](#プラットフォーム別機能一覧)
 [![python](https://img.shields.io/badge/python-3.12%2B-3776AB)](https://www.python.org/)
 [![license](https://img.shields.io/badge/license-All%20Rights%20Reserved-8B5E3C)](LICENSE)

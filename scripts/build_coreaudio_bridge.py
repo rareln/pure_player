@@ -30,6 +30,9 @@ OUT = NATIVE_DIR / "libcoreaudio_bridge.dylib"
 ENGINE_OUT = NATIVE_DIR / "pure-audio-engine"
 NOWPLAYING_OUT = NATIVE_DIR / "libmacos_nowplaying.dylib"
 
+MACOS_MIN_VERSION = "13.0"
+MIN_VER_FLAG = f"-mmacosx-version-min={MACOS_MIN_VERSION}"
+
 COMMON_FRAMEWORKS = [
     "-framework", "CoreAudio",
     "-framework", "CoreFoundation",
@@ -39,7 +42,7 @@ COMMON_FRAMEWORKS = [
 ]
 
 NOWPLAYING_CLANG_ARGS = [
-    "clang", "-O2", "-Wall", "-Wextra",
+    "clang", "-O2", "-Wall", "-Wextra", MIN_VER_FLAG,
     "-fobjc-arc", "-shared", "-fPIC",
     "-framework", "MediaPlayer",
     "-framework", "Foundation",
@@ -47,13 +50,13 @@ NOWPLAYING_CLANG_ARGS = [
 ]
 
 CLANG_ARGS = [
-    "clang", "-O3", "-Wall", "-Wextra",
+    "clang", "-O3", "-Wall", "-Wextra", MIN_VER_FLAG,
     "-shared", "-fPIC", "-std=c11",
     *COMMON_FRAMEWORKS,
 ]
 
 ENGINE_CLANG_ARGS = [
-    "clang", "-O3", "-Wall", "-Wextra",
+    "clang", "-O3", "-Wall", "-Wextra", MIN_VER_FLAG,
     "-std=c11",
     *COMMON_FRAMEWORKS,
 ]
