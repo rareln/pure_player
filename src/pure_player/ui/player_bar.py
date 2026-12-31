@@ -222,20 +222,27 @@ class PlayerBar(QWidget):
         # first track — an idle bar shows empty text (user rule).
         self.lblTrack = _ElideLabel("")
         self.lblTrack.setObjectName("lblBarTitle")
+        self.lblTrack.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.lblTrack.setStyleSheet("font-weight:700;")
         self.lblAlbum = _LinkLabel("")
         self.lblAlbum.setObjectName("lblBarAlbum")
+        self.lblAlbum.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.lblAlbum.link = self.albumRequested
         self.lblArtist = _LinkLabel("")
         self.lblArtist.setObjectName("lblBarArtist")
+        self.lblArtist.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
         self.lblArtist.link = self.artistRequested
-        # vertical centering as a GROUP beside the (large) jacket,
-        # with a real gap between the lines (user round 35/36)
+        # v1.8.1: pin top of title to jacket top and bottom of artist
+        # to jacket bottom, with equal vertical breathing room around album
+        left.setSpacing(0)
+        left.addWidget(self.lblTrack, 0, Qt.AlignmentFlag.AlignTop)
         left.addStretch(1)
-        left.addWidget(self.lblTrack)
-        left.addWidget(self.lblAlbum)
-        left.addWidget(self.lblArtist)
+        left.addWidget(self.lblAlbum, 0, Qt.AlignmentFlag.AlignVCenter)
         left.addStretch(1)
+        left.addWidget(self.lblArtist, 0, Qt.AlignmentFlag.AlignBottom)
         self.lblTrack.mousePressEvent = (
             lambda _e: self.jumpToCurrent.emit())
         lw = QWidget()
@@ -427,47 +434,54 @@ class PlayerBar(QWidget):
         self._layout_vol_page()
         self._paint_vol()
 
+    _SPEAKER_VOL_GAP = 0   # v1.8.1: snug gap next to "100%" (button has 7px inner pad)
+
     def _layout_vol_page(self) -> None:
         """Explicitly pin speaker / percentage / slider to identical y=0
         and height=volStack.height() so all three share one exact vertical
-        center across macOS QMacStyle and Linux Fusion/Breeze."""
+        center across macOS QMacStyle and Linux Fusion/Breeze.
+        Right-aligned inside volStack so the speaker sits snugly next to
+        the volume readout while the slider right edge stays fixed."""
         h = self.volStack.height() or self.btnVolMute.height() or 34
         sp = self._lay.spacing()
         bw = self.btnVolMute.width() or h
-        lw = self.lblVol.width() or 58
+        lw = self.lblVol.width() or 40
         vw = self.vol.width() or 140
-        x = 0
-        self.btnVolMute.setGeometry(x, 0, bw, h)
-        x += bw + sp
-        self.lblVol.setGeometry(x, 0, lw, h)
-        x += lw + sp
-        self.vol.setGeometry(x, 0, vw, h)
+        total_w = self.volStack.width() or self._vol_group_w()
+        vx = max(0, total_w - vw)
+        lx = max(0, vx - sp - lw)
+        bx = max(0, lx - self._SPEAKER_VOL_GAP - bw)
+        self.btnVolMute.setGeometry(bx, 0, bw, h)
+        self.lblVol.setGeometry(lx, 0, lw, h)
+        self.vol.setGeometry(vx, 0, vw, h)
 
     def _vol_group_w(self) -> int:
         """Deterministic fixed width of the volume/lock group — the
         sum of the fixed-size volume controls (same in both modes,
         so nothing on the right side can shift on a mode change)."""
         sp = self._lay.spacing()
-        w0 = (self.btnVolMute.width() + sp + self.lblVol.width()
-              + sp + self.vol.width())
+        w0 = (self.btnVolMute.width() + self._SPEAKER_VOL_GAP
+              + self.lblVol.width() + sp + self.vol.width())
         w1 = self.lblLocked.sizeHint().width() + int(sp * 2)
         return max(w0, w1)
 
     def opt_anchor_x(self) -> int:
         """Bar-coordinate x of the volume VALUE label's left edge —
-        the round-9 OPT alignment line, now computed from the fixed
-        group geometry instead of `lblVol.x()` (which became a
-        page-local coordinate when the controls moved into the
-        stack). Identical in desktop AND bit-perfect states — the
-        old visible-widget anchor made the header OPT pill and the
-        mode box jump on every Pure<->Desktop switch (batch7)."""
+        the round-9 OPT alignment line, computed deterministically from
+        the fixed right-aligned geometry (identical in Desktop and
+        Bit-Perfect modes)."""
         try:
             sx = self.volStack.mapTo(self, QPoint(0, 0)).x()
         except RuntimeError:
             return 0
         if sx <= 0:
             return 0
-        return sx + self.btnVolMute.width() + self._lay.spacing()
+        sp = self._lay.spacing()
+        total_w = self.volStack.width() or self._vol_group_w()
+        lw = self.lblVol.width() or 40
+        vw = self.vol.width() or 140
+        lx = max(0, total_w - vw - sp - lw)
+        return sx + lx
 
     def _vol(self, v: int) -> None:
         self.lblVol.setText(f"{v}%")
@@ -804,21 +818,35 @@ class PlayerBar(QWidget):
         # bar height (spec.bar_h) grew with it (styles.SPECS)
         size = int(64 * spec.factor)
         self.thumb.setFixedSize(size, size)
-        # title 15-16px bold / album+artist 13px at 100% (user
-        # round 35/36, colors per DESIGN: TEXT / TEXT_MED / TEXT_DIM),
-        # line gap ~font*0.35
+        self._leftWrap.setFixedHeight(size)
+        # title 15-16px bold / album+artist 14px at 100% (user
+        # round 35/36, colors per DESIGN: TEXT / TEXT_MED / TEXT_DIM).
+        # v1.8.1: zero top/bottom padding so title top aligns with jacket
+        # top and artist bottom aligns with jacket bottom, with balanced
+        # vertical gaps distributed between the three lines.
         f = spec.font
         bold = bool(getattr(spec, "bold_ui", False))
         w_track = S.ui_weight_css(bold, 700, emphasis=True)
         w_sub = " font-weight:700;" if bold else ""
         self.lblTrack.setStyleSheet(
             f"font-weight:{w_track}; font-size:{int(f * 1.2)}px; "
-            f"color:{S.TEXT};")
+            f"color:{S.TEXT}; padding:0px; margin:0px;")
         self.lblAlbum.set_base_css(
-            f"font-size:{int(f * 1.1)}px;{w_sub} color:{S.TEXT_MED};")
+            f"font-size:{int(f * 1.1)}px;{w_sub} color:{S.TEXT_MED}; "
+            f"padding:0px; margin:0px;")
         self.lblArtist.set_base_css(
-            f"font-size:{int(f * 1.1)}px;{w_sub} color:{S.TEXT_DIM};")
-        self._leftLay.setSpacing(int(f * 0.28))
+            f"font-size:{int(f * 1.1)}px;{w_sub} color:{S.TEXT_DIM}; "
+            f"padding:0px; margin:0px;")
+        # Pin each line to a tight single-line height (~18-19px at 100%) so
+        # the 64px wrap distributes ~4-5px of clean breathing room between
+        # title/album/artist while keeping top(title)==top(jacket) and
+        # bottom(artist)==bottom(jacket) without clipping descenders.
+        line_h_top = max(18, int(round(f * 1.45)))
+        line_h_sub = max(17, int(round(f * 1.38)))
+        self.lblTrack.setFixedHeight(line_h_top)
+        self.lblAlbum.setFixedHeight(line_h_sub)
+        self.lblArtist.setFixedHeight(line_h_sub)
+        self._leftLay.setSpacing(0)
         # crystal-ball play button: square footprint (circle), slightly
         # larger than the flat icon buttons (user request round 22)
         play_side = int(spec.btn_h * 1.4)
@@ -837,9 +865,18 @@ class PlayerBar(QWidget):
         self._devGap.changeSize(
             int(spec.font * 3), 0, QSizePolicy.Policy.Fixed,
             QSizePolicy.Policy.Minimum)
-        # the volume label must NOT grow its width at "100%" — that
-        # growth is what shifted the whole right group (measured)
-        self.lblVol.setFixedWidth(int(spec.font * 4.5))
+        # the volume label must NOT grow its width at "100%" — fit
+        # "100%" tightly so the speaker icon sits cleanly beside it
+        # without shifting the right group (v1.8.1).
+        from PySide6.QtGui import QFont, QFontMetrics
+        vol_font = QFont(S.mono_family())
+        vol_font.setPixelSize(spec.font)
+        S.apply_ui_weight(vol_font, bold)
+        vol_w = max(
+            int(spec.font * 2.8),
+            QFontMetrics(vol_font).horizontalAdvance("100%") + 4,
+        )
+        self.lblVol.setFixedWidth(vol_w)
         self.lblVol.setFixedHeight(int(spec.btn_h))
         self.vol.setFixedWidth(int(140 * spec.factor))
         self.vol.setFixedHeight(int(spec.btn_h))
@@ -853,7 +890,6 @@ class PlayerBar(QWidget):
         ref = ("IN: WAV 16bit/44.1kHz Stereo  \u2794  OUT: "
                "PipeWire \u2192 default sink float32/44k "
                "[DSP active]")
-        from PySide6.QtGui import QFont, QFontMetrics
         ref_font = QFont(S.mono_family())
         ref_font.setPixelSize(spec.font)
         S.apply_ui_weight(ref_font, bold)
@@ -863,10 +899,9 @@ class PlayerBar(QWidget):
         self._schedule_reposition()
         vside = int(spec.btn_h)
         self.btnVolMute.setFixedSize(vside, vside)
-        # v1.6.5: explicit iconSize = 1.1x of Qt's previous 16px default
-        # (18px at 100%, scaled cleanly at 150%/200%) while keeping the
-        # 34px button footprint unchanged so right-group anchors stay fixed.
-        vol_icon_px = max(16, int(round(16 * 1.1 * spec.factor)))
+        # v1.8.1: 1.1x enlargement over v1.6.5's 18px icon (20px at 100%,
+        # scaled cleanly) while keeping the 34px button footprint unchanged.
+        vol_icon_px = max(18, int(round(18 * 1.1 * spec.factor)))
         self._vol_px = vol_icon_px
         self.btnVolMute.setIconSize(QSize(vol_icon_px, vol_icon_px))
         self._paint_vol()

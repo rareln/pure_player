@@ -90,7 +90,7 @@ def c_engine_bin(tmp_path_factory):
 # ── 1. フッター音量バー整列・スピーカーアイコン 1.1 倍・DAC コンボ ──
 
 @pytest.mark.usefixtures("qapp")
-@pytest.mark.parametrize("bold_ui,exp_icon", [(False, 18), (True, 18)])
+@pytest.mark.parametrize("bold_ui,exp_icon", [(False, 20), (True, 20)])
 def test_footer_volume_alignment_and_speaker_icon_1_1x(
         qtbot, bold_ui, exp_icon):
     sp = S.display_spec(bold_ui=bold_ui)
@@ -126,11 +126,31 @@ def test_footer_volume_alignment_and_speaker_icon_1_1x(
         assert abs(cy_in_bar(w) - ref_cy) <= 1.0, (
             w.objectName(), cy_in_bar(w), ref_cy)
 
-    # Speaker icon size = 1.1x of 16px default (18px @ 100%), button box unchanged
+    # Speaker icon size = 1.1x of v1.6.5 18px (20px @ 100%), snug next to lblVol
     assert bar.btnVolMute.width() == sp.btn_h
     assert bar.btnVolMute.iconSize().width() == exp_icon
     assert bar.btnVolMute.iconSize().height() == exp_icon
     assert bar._vol_px == exp_icon
+    assert bar.lblVol.x() - (bar.btnVolMute.x() + bar.btnVolMute.width()) <= 2
+
+    # v1.8.1: bottom-left Now Playing 3-line block aligns top(title)==top(jacket),
+    # bottom(artist)==bottom(jacket), with clean balanced vertical spacing.
+    bar.set_track("Autumn Leaves", "Cannonball Adderley", "Somethin' Else")
+    qtbot.wait(20)
+    bar._reposition_safe()
+    th_top = bar.thumb.mapTo(bar, QPoint(0, 0)).y()
+    th_bot = th_top + bar.thumb.height()
+    tr_top = bar.lblTrack.mapTo(bar, QPoint(0, 0)).y()
+    tr_bot = tr_top + bar.lblTrack.height()
+    al_top = bar.lblAlbum.mapTo(bar, QPoint(0, 0)).y()
+    al_bot = al_top + bar.lblAlbum.height()
+    ar_top = bar.lblArtist.mapTo(bar, QPoint(0, 0)).y()
+    ar_bot = ar_top + bar.lblArtist.height()
+    assert tr_top == th_top
+    assert ar_bot == th_bot
+    assert al_top - tr_bot >= 3
+    assert ar_top - al_bot >= 3
+    assert abs((al_top - tr_bot) - (ar_top - al_bot)) <= 2
 
     # Custom slider paint must render cleanly without errors
     pm = bar.vol.grab()

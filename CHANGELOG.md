@@ -4,6 +4,16 @@ Pure Player の全バージョン更新履歴です。
 
 ---
 
+### v1.8.1（2026-12-31）— フッター UI 精密整列（NOW PLAYING 3 行揃え・スピーカーアイコン拡大＆近接）・リモート CD サーバーキャッシュ修正
+- **フッター NOW PLAYING エリアの水平ライン整列＆行間バランス調整**（`player_bar.py`）:
+  - 左下 NOW PLAYING ブロック（ジャケット 64×64px 横）の 3 行（曲名・アルバム名・アーティスト名）の行高と配置を最適化し、**曲名の上辺＝ジャケットの上辺（0px 誤差）**、**アーティスト名の下辺＝ジャケットの下辺（0px 誤差）** に完全合致させつつ、3 行間に均等で読みやすい余白を配分。
+- **フッター音量エリアのスピーカーアイコン拡大＆近接配置**（`player_bar.py`）:
+  - スピーカーアイコン（`btnVolMute`）を 1.1 倍（`18px → 20px`）へ拡大し、音量ラベル（`100%`）の無駄な左余白とギャップを詰めてスピーカーマークを音量表示へ自然に近接配置（ヘッダー `OPT` 揃え・Pure Direct 切替時の位置不変を維持）。
+- **リモート Audio CD サーバーの RAM キャッシュ合体レース修正**（`cd_network.py`）:
+  - 最終フレーム送信直後にクライアントが正常クローズした EOF を途中切断と誤認してサーバー側 RAM 化（`tails` / `ram_store`）がスキップされるレース、および `read_sem` 解放順序レースを修正。
+- **CI 安定化**（`.github/workflows/` / `tests/`）:
+  - GitHub Actions の Python 3.12 固定、macOS `iconutil` `.icns` チャンク検証対応、ラジオ `Local` タブのロケール非依存化、ストリーム終了レース修正を実施。
+
 ### v1.8.0（2026-12-30）— GitHub 公開・macOS 単体アプリ化（Apple Silicon / Intel 両対応）・ハイブリッド自動アップデート・GPL 依存完全撤廃
 - **macOS 単体アプリ（`Pure Player.app`）パッケージング ＆ GitHub Releases 自動ビルド**（`scripts/build_macos_app.py` / `.github/workflows/release-mac.yml`）:
   - PyInstaller `--onedir` 方式により Python ランタイム・PySide6・純 C ネイティブ 3 バイナリ（`libcoreaudio_bridge.dylib` / `pure-audio-engine` / `libmacos_nowplaying.dylib`）を同梱した自己完結型 `Pure Player.app`（`.zip` / `.dmg` / `SHA256SUMS.txt`）を Apple Silicon（`arm64`）および Intel（`x64`）の両アーキテクチャで自動生成。

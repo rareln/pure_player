@@ -1288,7 +1288,13 @@ def test_player_bar_left_block_round35(win, qtbot):
     asize = int(spec.font * 1.1)
     assert f"font-size:{asize}px" in as_     # 1.1x (14px @100%, v1.7.1)
     assert f"color:{S.TEXT_DIM}" in as_
-    assert win.bar._leftLay.spacing() >= 3       # line gap
+    # v1.8.1: balanced stretch spacing pins top(title)==top(jacket) and
+    # bottom(artist)==bottom(jacket) with >=3px real vertical gap between lines
+    gap1 = win.bar.lblAlbum.y() - (
+        win.bar.lblTrack.y() + win.bar.lblTrack.height())
+    gap2 = win.bar.lblArtist.y() - (
+        win.bar.lblAlbum.y() + win.bar.lblAlbum.height())
+    assert gap1 >= 3 and gap2 >= 3, (gap1, gap2)
     # a long title still gets a wide column (no hard cutoff at
     # 1600px: ~20 glyphs reserved; overflow degrades with …)
     win.bar.set_track(
